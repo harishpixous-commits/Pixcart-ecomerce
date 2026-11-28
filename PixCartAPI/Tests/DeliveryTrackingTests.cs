@@ -82,12 +82,39 @@ public class DeliveryTrackingTests(ApiFactory factory) : ApiTest(factory)
 
     // ------------------------------------------------------------------------------------------------------- helpers
 
+    [Fact]
+    public async Task A_partner_hands_over_only_with_the_right_otp_a_photo_and_the_exact_cash()
+    {
+        var shopper = await LoginPhone("9882000021", "Handover Shopper");
+        var package = await SeedFleetPackageAsync(shopper, "9882000029", "shipped", "reached");
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET items_total = 100000, total = 100000 WHERE id = @id", new { id = package.PackageId });
+        var partner = LastPartner!;
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+        Task<Res> Deliver(string otp, string cash, bool photo = true)
+        {
+            var form = new MultipartFormDataContent { { new StringContent(otp), "otp" }, { new StringContent(cash), "cod_collected" }, { new StringContent("cash"), "cod_method" } };
+            if (photo) { var part = new ByteArrayContent(png); part.Headers.ContentType = new("image/png"); form.Add(part, "photo", "door.png"); }
+            return partner.B.SendAsync(HttpMethod.Post, $"/api/delivery/trips/{package.TripId}/deliver", form, partner.Token);
+        }
+        var r = await Deliver("9999", "100000"); Assert.True(r.Status == 400, r.ToString()); Assert.Equal("wrong_otp", r.ErrorCode);
+        r = await Deliver("4321", "100000", photo: false); Assert.True(r.Status == 400, r.ToString()); Assert.Equal("proof_required", r.ErrorCode);
+        r = await Deliver("4321", "90000"); Assert.True(r.Status == 400, r.ToString()); Assert.Equal("cod_mismatch", r.ErrorCode);
+        Assert.Equal("shipped", await ApiFactory.DbScalarAsync<string>("SELECT status FROM sub_orders WHERE id = @id", new { id = package.PackageId }));
+        r = await Deliver("4321", "100000"); Assert.True(r.Status == 200, r.ToString());
+        Assert.Equal("delivered", await ApiFactory.DbScalarAsync<string>("SELECT status FROM sub_orders WHERE id = @id", new { id = package.PackageId }));
+        Assert.Equal(100000, await ApiFactory.DbScalarAsync<long>("SELECT cod_collected FROM delivery_assignments WHERE id = @id", new { id = package.TripId }));
+        r = await Deliver("4321", "100000"); Assert.True(r.Status == 409, r.ToString()); Assert.Equal("invalid_step", r.ErrorCode);   // a second hand-over is refused
+    }
+
     /// <summary>An order with one package carried by our delivery fleet, a partner and that partner's trip.</summary>
+    private Api? LastPartner;
+
     private async Task<FleetPackage> SeedFleetPackageAsync(Api shopper, string partnerPhone, string packageStatus, string tripStatus)
     {
         var sellerUser = await LoginPhone(partnerPhone[..^1] + "8", "Tracking Seller");
         var sellerId = Guid.Parse((await sellerUser.Post("/api/seller/register", new { display_name = $"Tracking Store {partnerPhone[^3..]}" })).Json["id"]!.GetValue<string>());
         var partnerUser = await LoginPhone(partnerPhone, "Tracking Partner");
+        LastPartner = partnerUser;
         var package = new FleetPackage(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var now = DateTime.UtcNow;
 
