@@ -146,3 +146,23 @@ async def test_a_seller_suspended_mid_order_cannot_take_new_orders_or_ship_but_t
     assert r2.status_code == 400 and r2.json()["error"]["code"] == "cart_empty", r2.text
     assert (await tn.post(f"/api/seller/orders/{sid}/confirm")).status_code == 403
     assert (await buyer.post(f"/api/orders/{order['id']}/cancel", {"reason": "Ordered by mistake"})).status_code == 200
+
+
+async def test_a_price_change_between_the_quote_and_the_order_is_refused_until_the_buyer_sees_the_new_total(client, admin, categories):
+    from sqlalchemy import update
+    from app.models import Variant
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    buyer = await login_phone(client, "9500000331", name="Price Watcher")
+    addr = await add_address(buyer, state="33")
+    vid = shirt["variants"][0]["id"]
+    await buyer.post("/api/cart/items", {"variant_id": vid, "qty": 1})
+    shown = (await buyer.post("/api/checkout/quote", {"address_id": addr, "payment_method": "cod"})).json()["summary"]["grand_total"]
+    async with SessionLocal() as s:
+        await s.execute(update(Variant).where(Variant.id == uuid.UUID(vid)).values(price_paise=120000))
+        await s.commit()
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key(), "expected_total": shown})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "total_changed", r.text
+    again = (await buyer.post("/api/checkout/quote", {"address_id": addr, "payment_method": "cod"})).json()["summary"]["grand_total"]
+    assert again == 120000
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key(), "expected_total": again})
+    assert r.status_code == 201 and r.json()["order"]["grand_total"] == 120000, r.text

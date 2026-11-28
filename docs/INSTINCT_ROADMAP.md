@@ -574,3 +574,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 200: tests only. An order with a seller-funded coupon, delivered and returned in full: the refund is what the buyer paid and the seller's ledger nets to zero. Held in both stacks, no bug found.
 - Push 201: tests only. An empty shop and a brand-new account: every read route answers without a server error. Sweep tests in both stacks, no bug found.
 - Push 203: tests only. A seller suspended after a customer ordered: new orders for that seller are refused (cart empties), the seller cannot confirm the open order, the customer can still cancel it. Same in both stacks, no bug found.
+- Push 204: tests only. A price change between the checkout quote and the order is refused (409 total_changed) until the buyer sees the new total, then the order goes through at the new price. Both stacks, no bug found (.NET had no test for this before).
