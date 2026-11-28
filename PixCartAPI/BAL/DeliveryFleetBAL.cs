@@ -1289,6 +1289,20 @@ public partial class DeliveryFleetBAL(
             },
         })
             view[kv.Key] = kv.Value?.DeepClone();
+        if (a.Kind == "pickup" && a.ReturnId is not null)
+        {
+            var ret = await returnsDal.ReturnAsync(a.ReturnId.Value);
+            view["return_number"] = ret?.Number ?? "";
+            if (ret is not null)   // what the partner collects: the returned items only
+            {
+                var rows = await returnsDal.ItemsForReturnAsync(ret.Id, uow);
+                var byId = (await returnsDal.OrderItemsByIdsAsync(rows.Select(r => r.OrderItemId).ToList(), uow)).ToDictionary(o => o.Id);
+                view["items"] = new JsonArray(rows.Where(r => byId.ContainsKey(r.OrderItemId)).Select(r => (JsonNode?)new JsonObject
+                {
+                    ["title"] = byId[r.OrderItemId].Title, ["variant"] = byId[r.OrderItemId].VariantLabel, ["qty"] = r.Qty, ["image"] = byId[r.OrderItemId].ImageUrl,
+                }).ToArray());
+            }
+        }
         // staff only, and the key is left out for the partner, like the reference: the partner gets the code from the seller
         if (!forPartner) view["pickup_code"] = sub.PickupCode;
         return view;
@@ -1495,7 +1509,26 @@ public partial class DeliveryFleetBAL(
         var cfg = await deliverySettings.GetAsync();
         var cands = await CandidatesAsync(sub, order, cfg, uow, onlineOnly: false, ret: ret);
         await uow.CommitAsync();
-        return new JsonArray(cands.Select(c => (JsonNode?)c).ToArray());
+        // the same shape as the package candidates: the partner's name, phone, zone and so on, not the internal row
+        var zones = (await delivery.AllZonesAsync()).ToDictionary(z => z.Id, z => z.Name);
+        var shaped = new List<JsonObject>();
+        foreach (var c in cands)
+        {
+            var boy = await delivery.PartnerByIdAsync(Guid.Parse(c["boy_id"]!.GetValue<string>()));
+            if (boy is null) continue;
+            shaped.Add(new JsonObject
+            {
+                ["id"] = boy.Id.ToString(), ["name"] = boy.Name, ["phone"] = boy.Phone, ["photo"] = boy.Photo,
+                ["vehicle"] = DeliverySettingsBAL.VehicleLabels.GetValueOrDefault(boy.VehicleType, ""),
+                ["zone"] = boy.ZoneId is not null ? zones.GetValueOrDefault(boy.ZoneId.Value, "") : "",
+                ["online"] = boy.IsOnline, ["distance_km"] = c["distance_km"]?.DeepClone(),
+                ["load"] = c["load"]!.GetValue<int>(), ["cash"] = c["cash"]!.GetValue<long>(),
+                ["location_fresh"] = c["fresh"]!.GetValue<bool>(), ["ok"] = c["ok"]!.GetValue<bool>(),
+                ["reasons"] = c["reasons"]!.DeepClone(),
+                ["rating_avg"] = Math.Round(boy.RatingAvg, 1),
+            });
+        }
+        return new JsonArray(shaped.Select(i => (JsonNode?)i).ToArray());
     }
 
         /// <summary>Run auto-assignment for a return pickup now (reference: POST .../returns/{id}/auto-assign).</summary>

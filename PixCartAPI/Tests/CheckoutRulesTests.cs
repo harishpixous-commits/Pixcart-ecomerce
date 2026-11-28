@@ -3139,5 +3139,157 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal("failed", failed.Json["status"]!.GetValue<string>());
     }
 
+    [Fact]
+    public async Task A_bad_weather_fee_is_collected_with_the_package_and_the_partner_earns_the_bonus()
+    {
+        var admin = await Admin();
+        var zoneId = Guid.NewGuid().ToString();
+        await ApiFactory.DbExecAsync("INSERT INTO delivery_zones (id, name, city, pincodes, is_active) VALUES (@zoneId, 'Chennai West', 'Chennai', '[\"600001\",\"600028\",\"600040\"]', 1)", new { zoneId });
+        Assert.Equal(200, (await admin.Put("/api/admin/delivery/settings", new { auto_assign = false, fleet_mode = "zones", weather_bonus_paise = 2000 })).Status);
+        var (variantId, productId, sellerId) = await ShirtInStock("9400000741", "rain-shirt");
+        await ApiFactory.DbExecAsync("UPDATE warehouses SET city = 'Chennai', pincode = '600001' WHERE seller_id = @sellerId", new { sellerId });
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000741", "Rain Owner");
+        var (rider, pid) = await ReadyPartnerAsync(admin, "9600000981", "Rain Rider", zoneId, 13.083, 80.271);
+        try
+        {
+            var on = await admin.Put("/api/admin/checkout", new { fees = new { surge_enabled = true, surge_paise = 2500, surge_hours = 2 } });
+            Assert.True(on.Status == 200, on.ToString());
+            Assert.True(on.Json["status"]!["surge_active"]!.GetValue<bool>());
+            var b = await LoginPhone("9600000982", "Rain Buyer");
+            var addr = await AddAddress(b, state: "33");
+            await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+            var placed = await b.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+            Assert.True(placed.Status == 201, placed.ToString());
+            var order = placed.Json["order"]!;
+            Assert.Equal("surge", Assert.Single(order["fees"]!.AsArray())!["code"]!.GetValue<string>());
+            Assert.Equal(2500, order["fees_total"]!.GetValue<long>());
+            var sid = order["sub_orders"]![0]!["id"]!.GetValue<string>();
+            await owner.Post($"/api/seller/orders/{sid}/confirm");
+            Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/ready-for-pickup")).Status);
+            var tripId = (await admin.Post("/api/admin/delivery/assign", new { sub_order_id = sid, partner_id = pid, direct = true })).Json["id"]!.GetValue<string>();
+            var feed = (await rider.Get("/api/delivery/feed")).Json;
+            Assert.Equal(2000, feed["bonus_now"]!.GetValue<long>());
+            var active = feed["active"]![0]!;
+            Assert.Equal(2000, active["bonus_now"]!.GetValue<long>());
+            Assert.Equal(5000, active["fee_estimate"]!.GetValue<long>());     // 3000 per trip + 2000 bonus
+            Assert.Equal(order["grand_total"]!.GetValue<long>(), active["cod_amount"]!.GetValue<long>());   // the fee is collected with the package
+            var code = (await owner.Get($"/api/seller/orders/{sid}")).Json["fleet"]!["pickup_code"]!.GetValue<string>();
+            Assert.Equal(200, (await rider.Post($"/api/delivery/trips/{tripId}/status", new { to = "picked", code })).Status);
+            Assert.Equal(200, (await admin.Post($"/api/admin/sub-orders/{sid}/deliver")).Status);
+            var done = (await admin.Get($"/api/admin/delivery/trips/{tripId}")).Json;
+            Assert.Equal(3000, done["fee"]!.GetValue<long>());
+            Assert.Equal(2000, done["bonus"]!.GetValue<long>());
+            var e = (await rider.Get("/api/delivery/earnings")).Json;
+            Assert.Equal(2000, e["today"]!["bonuses"]!.GetValue<long>());
+            Assert.Equal(5000, e["today"]!["earned"]!.GetValue<long>());
+            Assert.Equal(5000, e["unpaid"]!.GetValue<long>());
+
+            // switched off: no bonus on new trips; switching on again without a duration keeps it on until switched off
+            var off = await admin.Put("/api/admin/checkout", new { fees = new { surge_enabled = false } });
+            Assert.False(off.Json["status"]!["surge_active"]!.GetValue<bool>());
+            Assert.Equal(0, (await rider.Get("/api/delivery/feed")).Json["bonus_now"]!.GetValue<long>());
+            var again = await admin.Put("/api/admin/checkout", new { fees = new { surge_enabled = true } });
+            Assert.True(again.Json["status"]!["surge_active"]!.GetValue<bool>());
+            Assert.Null(again.Json["status"]!["surge_until"]);
+        }
+        finally { await admin.Put("/api/admin/checkout", new { fees = new { surge_enabled = false } }); }
+    }
+
+    [Fact]
+    public async Task Our_partner_collects_an_approved_return_from_the_customer_and_hands_it_to_the_store()
+    {
+        var admin = await Admin();
+        var zoneId = Guid.NewGuid().ToString();
+        await ApiFactory.DbExecAsync("INSERT INTO delivery_zones (id, name, city, pincodes, is_active) VALUES (@zoneId, 'Chennai East', 'Chennai', '[\"600001\",\"600028\",\"600040\"]', 1)", new { zoneId });
+        Assert.Equal(200, (await admin.Put("/api/admin/delivery/settings", new { auto_assign = true, fleet_mode = "zones", return_pickups = true })).Status);
+        var (variantId, productId, sellerId) = await ShirtInStock("9400000751", "pickup-shirt");
+        await ApiFactory.DbExecAsync("UPDATE warehouses SET city = 'Chennai', pincode = '600001' WHERE seller_id = @sellerId", new { sellerId });
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000751", "Pickup Owner");
+        var (rider, partnerId) = await ReadyPartnerAsync(admin, "9600000991", "Return Rider", zoneId, 13.083, 80.271);
+        var buyer = await LoginPhone("9600000992", "Return Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var placed = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(placed.Status == 201, placed.ToString());
+        var orderId = placed.Json["order"]!["id"]!.GetValue<string>();
+        var sid = placed.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+
+        // delivered by our partner first
+        await owner.Post($"/api/seller/orders/{sid}/confirm");
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/ready-for-pickup")).Status);
+        var offer = (await rider.Get("/api/delivery/feed")).Json["offers"]![0]!;
+        var tripId = offer["id"]!.GetValue<string>();
+        Assert.Equal(200, (await rider.Post($"/api/delivery/offers/{tripId}/accept")).Status);
+        var sellerCode = (await owner.Get($"/api/seller/orders/{sid}")).Json["fleet"]!["pickup_code"]!.GetValue<string>();
+        var trip = $"/api/delivery/trips/{tripId}";
+        Assert.Equal(200, (await rider.Post($"{trip}/status", new { to = "picked", code = sellerCode })).Status);
+        var otp = (await buyer.Get($"/api/orders/{orderId}")).Json["fleet"]![sid]!["otp"]!.GetValue<string>();
+        using (var bitmap = new SkiaSharp.SKBitmap(400, 400))
+        {
+            bitmap.Erase(SkiaSharp.SKColors.Red); using var image = SkiaSharp.SKImage.FromBitmap(bitmap); using var encoded = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            var form = new MultipartFormDataContent { { new StringContent(otp), "otp" }, { new StringContent(offer["cod_amount"]!.GetValue<long>().ToString()), "cod_collected" }, { new StringContent("cash"), "cod_method" } };
+            var part = new ByteArrayContent(encoded.ToArray()); part.Headers.ContentType = new("image/png"); form.Add(part, "photo", "door.png");
+            var done = await rider.B.SendAsync(HttpMethod.Post, $"{trip}/deliver", form, rider.Token);
+            Assert.True(done.Status == 200, done.ToString());
+        }
+
+        // the customer returns it; the seller approves; our partner is asked to collect it
+        var itemId = (await buyer.Get($"/api/orders/{orderId}/returnable")).Json["items"]![sid]![0]!["order_item_id"]!.GetValue<string>();
+        var ret = await buyer.Post("/api/returns", new { sub_order_id = sid, items = new[] { new { order_item_id = itemId, qty = 1 } }, reason = "size_fit", refund_upi = "priya@okaxis" });
+        Assert.True(ret.Status == 201, ret.ToString());
+        var rid = ret.Json["id"]!.GetValue<string>();
+        var approved = (await owner.Post($"/api/seller/returns/{rid}", new { action = "approve" })).Json;
+        Assert.Equal("approved", approved["status"]!.GetValue<string>());
+        Assert.True(approved["fleet_pickup"]!["requested"]!.GetValue<bool>());
+        Assert.Null(approved["fleet_pickup"]!["code"]);     // the seller does not see the customer's code
+        var mine = (await buyer.Get($"/api/orders/{orderId}/returnable")).Json["returns"]![0]!;
+        var pickupCode = mine["fleet_pickup"]!["code"]!.GetValue<string>();
+        Assert.Equal(4, pickupCode.Length);
+        var feed = (await rider.Get("/api/delivery/feed")).Json;
+        Assert.Equal("pickup", feed["offers"]![0]!["kind"]!.GetValue<string>());
+        Assert.Equal(mine["number"]!.GetValue<string>(), feed["offers"]![0]!["return_number"]!.GetValue<string>());
+        Assert.Equal(0, feed["offers"]![0]!["cod_amount"]!.GetValue<long>());
+
+        // the partner declines: the return waits in the Return pickups tab and staff assign it
+        Assert.True((await rider.Post($"/api/delivery/offers/{feed["offers"]![0]!["id"]!.GetValue<string>()}/reject", new { reason = "busy" })).Json["ok"]!.GetValue<bool>());
+        var q = (await admin.Get("/api/admin/delivery/queue?tab=returns")).Json;
+        Assert.Equal(1, q["counts"]!["returns"]!.GetValue<int>());
+        Assert.Equal("rejected", q["items"]![0]!["tries"]![0]!["status"]!.GetValue<string>());
+        var cands = (await admin.Get($"/api/admin/delivery/returns/{rid}/candidates")).Json;
+        Assert.Equal(partnerId, cands[0]!["id"]!.GetValue<string>());
+        Assert.Contains("already asked", cands[0]!["reasons"]!.ToJsonString());
+        var pick = await admin.Post($"/api/admin/delivery/returns/{rid}/assign", new { partner_id = partnerId, direct = true });
+        Assert.True(pick.Status == 200, pick.ToString());
+        Assert.Equal("pickup", pick.Json["kind"]!.GetValue<string>());
+        Assert.Equal("accepted", pick.Json["status"]!.GetValue<string>());
+        var ptrip = $"/api/delivery/trips/{pick.Json["id"]!.GetValue<string>()}";
+
+        // at the customer's door: collect with the customer's code
+        var view = (await rider.Get(ptrip)).Json;
+        Assert.Equal(1, view["items"]![0]!["qty"]!.GetValue<int>());
+        Assert.Equal(mine["number"]!.GetValue<string>(), view["return_number"]!.GetValue<string>());
+        Assert.Equal("invalid_step", (await rider.Post($"{ptrip}/status", new { to = "at_store" })).ErrorCode);
+        Assert.Equal(200, (await rider.Post($"{ptrip}/status", new { to = "reached" })).Status);
+        Assert.Equal("wrong_code", (await rider.Post($"{ptrip}/status", new { to = "picked", code = pickupCode == "0000" ? "1111" : "0000" })).ErrorCode);
+        Assert.Equal(200, (await rider.Post($"{ptrip}/status", new { to = "picked", code = pickupCode })).Status);
+        var sellerView = (await owner.Get("/api/seller/returns")).Json["items"]![0]!;
+        Assert.Equal("picked_up", sellerView["status"]!.GetValue<string>());
+        Assert.Equal("Our delivery partner", sellerView["pickup_courier"]!.GetValue<string>());
+        Assert.Equal(sellerCode, sellerView["fleet_pickup"]!["code"]!.GetValue<string>());
+
+        // handed to the store with the seller's code; the seller receives it (refund, credit note, stock back)
+        Assert.Equal(200, (await rider.Post($"{ptrip}/status", new { to = "on_the_way" })).Status);
+        var handed = await rider.Post($"{ptrip}/returned", new { code = sellerCode });
+        Assert.True(handed.Status == 200, handed.ToString());
+        Assert.Equal("delivered", handed.Json["status"]!.GetValue<string>());
+        Assert.Equal(3000, handed.Json["fee"]!.GetValue<long>());
+        var received = (await owner.Post($"/api/seller/returns/{rid}", new { action = "received" })).Json;
+        Assert.Equal("received", received["status"]!.GetValue<string>());
+        Assert.False(string.IsNullOrEmpty(received["credit_note_number"]?.GetValue<string>()));
+        Assert.Equal(2, (await rider.Get("/api/delivery/earnings")).Json["today"]!["trips"]!.GetValue<int>());   // delivery and pickup both paid
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
