@@ -3364,5 +3364,63 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(0, await Run());   // nothing is cancelled twice
     }
 
+    [Fact]
+    public async Task Maintenance_mode_is_public_validated_and_holds_shopper_orders_but_not_staff_test_orders()
+    {
+        var admin = await Admin();
+        var def = "We are making a few improvements and will be back shortly. Thank you for your patience.";
+        var site = (await Anon("/api/site")).Json["maintenance"]!;
+        Assert.False(site["on"]!.GetValue<bool>()); Assert.Equal(def, site["message"]!.GetValue<string>());
+        foreach (var body in new object[] { new { maintenance_mode = "yes" }, new { maintenance_mode = 1 }, new { maintenance_message = "short" },
+                     new { maintenance_message = new string('x', 301) }, new { maintenance_message = 42 }, new { maintenance_message = (string?)null } })
+        {
+            var bad = await admin.Put("/api/admin/settings", body);
+            Assert.True(bad.Status == 400 && bad.ErrorCode == "invalid_setting", body + " " + bad);
+        }
+        Assert.False((await Anon("/api/site")).Json["maintenance"]!["on"]!.GetValue<bool>());
+
+        var (variantId, productId, _) = await ShirtInStock("9400000781", "closed-shirt");
+        await Refresh(productId);
+        var buyer = await LoginPhone("9620000781", "Closed Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        var adminAddr = await AddAddress(admin, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var on = await admin.Put("/api/admin/settings", new { maintenance_mode = true, maintenance_message = "  Back at  6 pm   after a stock update. " });
+        Assert.True(on.Status == 200, on.ToString());
+        Assert.Equal("Back at 6 pm after a stock update.", on.Json["maintenance_message"]!.GetValue<string>());
+        var live = (await Anon("/api/site")).Json["maintenance"]!;
+        Assert.True(live["on"]!.GetValue<bool>()); Assert.Equal("Back at 6 pm after a stock update.", live["message"]!.GetValue<string>());
+
+        var order = new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") };
+        var refused = await buyer.Post("/api/orders", order);
+        Assert.True(refused.Status == 503 && refused.ErrorCode == "maintenance", refused.ToString());
+        Assert.Equal(1, (await buyer.Get("/api/cart")).Json["summary"]!["item_count"]!.GetValue<int>());   // cart kept
+
+        await admin.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var test = await admin.Post("/api/orders", new { address_id = adminAddr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(test.Status == 201, test.ToString());   // staff test order while shoppers wait
+
+        Assert.Equal(200, (await admin.Put("/api/admin/settings", new { maintenance_mode = false })).Status);
+        var ok = await buyer.Post("/api/orders", order);
+        Assert.True(ok.Status == 201, ok.ToString());
+    }
+
+    [Fact]
+    public async Task Error_pages_are_editable_and_validated()
+    {
+        var admin = await Admin();
+        var pages = (await Anon("/api/site")).Json["error_pages"]!;
+        Assert.True(pages["not_found_search"]!.GetValue<bool>()); Assert.True(pages["not_found_suggestions"]!.GetValue<bool>());
+        Assert.Equal("We couldn't find that page", pages["not_found_title"]!.GetValue<string>());
+        Assert.Equal("Something went wrong on our side", pages["error_title"]!.GetValue<string>());
+        var r = await admin.Put("/api/admin/settings", new { not_found_title = "Lost?", not_found_suggestions = false, error_message = "Our team has been told. Please try again in a minute." });
+        Assert.True(r.Status == 200, r.ToString());
+        pages = (await Anon("/api/site")).Json["error_pages"]!;
+        Assert.Equal("Lost?", pages["not_found_title"]!.GetValue<string>()); Assert.False(pages["not_found_suggestions"]!.GetValue<bool>());
+        Assert.Equal("Our team has been told. Please try again in a minute.", pages["error_message"]!.GetValue<string>());
+        foreach (var body in new object[] { new { not_found_title = "ab" }, new { error_title = new string('x', 81) }, new { not_found_search = "no" }, new { error_message = "" } })
+            Assert.Equal(400, (await admin.Put("/api/admin/settings", body)).Status);
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
