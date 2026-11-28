@@ -3327,5 +3327,42 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         finally { await admin.Put("/api/admin/settings", new { ads_paid_clicks_per_address = 3, ads_paid_clicks_per_network = 10 }); }
     }
 
+    [Fact]
+    public async Task An_order_the_seller_never_confirms_is_cancelled_by_the_system_with_stock_back_but_a_confirmed_one_is_left()
+    {
+        var (variantId, productId, _) = await ShirtInStock("9400000771", "stale-shirt");
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000771", "Stale Owner");
+        async Task<(Api Buyer, string Sub, string OrderId)> Place(string phone)
+        {
+            var b = await LoginPhone(phone, "Buyer " + phone[^3..]);
+            var addr = await AddAddress(b, state: "33");
+            await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+            var r = await b.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+            Assert.True(r.Status == 201, r.ToString());
+            return (b, r.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>(), r.Json["order"]!["id"]!.GetValue<string>());
+        }
+        async Task<int> Run()
+        {
+            using var scope = Factory.Services.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<IOrdersBAL>().CancelUnconfirmedAsync();
+        }
+        var (waitBuyer, waiting, waitingOrder) = await Place("9620000771");
+        var (_, confirmed, _) = await Place("9620000772");
+        var (_, fresh, _) = await Place("9620000773");
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{confirmed}/confirm")).Status);
+        Assert.Equal(7, await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }));
+        Assert.Equal(0, await Run());   // nothing is old enough yet
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET created_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 80 HOUR) WHERE id IN (@waiting, @confirmed)", new { waiting, confirmed });
+        Assert.Equal(1, await Run());   // only the unconfirmed old one
+        var detail = (await waitBuyer.Get($"/api/orders/{waitingOrder}")).Json["sub_orders"]![0]!;
+        Assert.Equal("cancelled", detail["status"]!.GetValue<string>());
+        Assert.Equal("system", detail["cancelled_by"]!.GetValue<string>());
+        Assert.Equal("confirmed", await ApiFactory.DbScalarAsync<string>("SELECT status FROM sub_orders WHERE id = @confirmed", new { confirmed }));
+        Assert.Equal("placed", await ApiFactory.DbScalarAsync<string>("SELECT status FROM sub_orders WHERE id = @fresh", new { fresh }));
+        Assert.Equal(8, await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }));   // its unit is back
+        Assert.Equal(0, await Run());   // nothing is cancelled twice
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
