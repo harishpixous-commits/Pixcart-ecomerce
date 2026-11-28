@@ -2582,5 +2582,43 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(120000, ok.Json["order"]!["grand_total"]!.GetValue<long>());
     }
 
+    [Fact]
+    public async Task Checkout_refuses_cod_over_the_limit_cod_switched_off_too_many_units_and_sold_out_items_with_clear_codes()
+    {
+        var admin = await Admin();
+        var (varA, prodA, _) = await ShirtInStock("9400000611", "refusals-shirt");
+        await Refresh(prodA);
+        var buyer = await LoginPhone("9620000611", "Refusal Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        Task<Res> Order(string method = "cod") => buyer.Post("/api/orders", new { address_id = addr, payment_method = method, idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.Equal(200, (await buyer.Post("/api/cart/items", new { variant_id = varA, qty = 1 })).Status);
+        try
+        {
+            Assert.Equal(200, (await admin.Put("/api/admin/settings", new { cod_max_order_paise = 50000 })).Status);
+            var over = await Order();
+            Assert.True(over.Status == 400, over.ToString());
+            Assert.Equal("cod_limit", over.ErrorCode);
+            Assert.Equal(200, (await admin.Put("/api/admin/settings", new { cod_max_order_paise = 5000000, cod_enabled = false })).Status);
+            var off = await Order();
+            Assert.True(off.Status == 400, off.ToString());
+            Assert.Equal("cod_unavailable", off.ErrorCode);
+            Assert.Equal(200, (await admin.Put("/api/admin/settings", new { cod_enabled = true, max_qty_per_item = 1 })).Status);
+            await ApiFactory.DbExecAsync("UPDATE cart_items SET qty = 2 WHERE variant_id = @varA", new { varA });
+            var many = await Order();
+            Assert.True(many.Status == 409, many.ToString());   // the cart line is flagged first, so it is a cart_changed with the limit in the words
+            Assert.Equal("cart_changed", many.ErrorCode);
+            Assert.Contains("at most 1", many.ToString());
+        }
+        finally
+        {
+            await admin.Put("/api/admin/settings", new { cod_max_order_paise = 5000000, cod_enabled = true, max_qty_per_item = 10 });
+        }
+        await ApiFactory.DbExecAsync("UPDATE variants SET stock = 0 WHERE id = @varA", new { varA });
+        var other = await LoginPhone("9620000612", "Late Buyer");
+        var gone = await other.Post("/api/cart/items", new { variant_id = varA, qty = 1 });
+        Assert.True(gone.Status == 400, gone.ToString());
+        Assert.Equal("out_of_stock", gone.ErrorCode);
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
