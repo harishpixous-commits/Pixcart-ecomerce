@@ -2835,5 +2835,28 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         finally { await admin.Put("/api/admin/settings", new { deals_need_approval = true, feature_deals = true }); }
     }
 
+    [Fact]
+    public async Task Buy_again_lists_only_delivered_products_that_are_still_on_sale_and_needs_a_sign_in()
+    {
+        var (variantId, productId, _) = await ShirtInStock("9400000681", "again-shirt");
+        await Refresh(productId);
+        var b = await LoginPhone("9620000681", "Repeat Buyer");
+        Assert.Equal(401, (await Factory.Browser().Get("/api/orders/buy-again")).Status);
+        var addr = await AddAddress(b, state: "33");
+        await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var r = await b.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(r.Status == 201, r.ToString());
+        var orderId = r.Json["order"]!["id"]!.GetValue<string>();
+        Assert.Empty((await b.Get("/api/orders/buy-again")).Json["items"]!.AsArray());   // not delivered yet
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET status = 'delivered' WHERE order_id = @orderId", new { orderId });
+        var got = await b.Get("/api/orders/buy-again");
+        Assert.Equal("again-shirt", got.Json["items"]![0]!["slug"]!.GetValue<string>());
+        var other = await LoginPhone("9620000682", "Other Buyer");
+        Assert.Empty((await other.Get("/api/orders/buy-again")).Json["items"]!.AsArray());
+        await ApiFactory.DbExecAsync("UPDATE products SET status = 'draft' WHERE id = @productId", new { productId });
+        Assert.Empty((await b.Get("/api/orders/buy-again")).Json["items"]!.AsArray());   // no longer on sale
+        Assert.Equal(422, (await b.Get("/api/orders/buy-again?limit=99")).Status);
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
