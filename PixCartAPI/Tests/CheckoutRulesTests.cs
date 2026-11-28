@@ -2649,5 +2649,41 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Contains("first order only", await Why("FIRST"));
     }
 
+    [Fact]
+    public async Task Review_gates_give_clear_codes_for_non_buyers_own_products_short_text_switched_off_and_own_review_votes()
+    {
+        var admin = await Admin();
+        var (variantId, productId, _) = await ShirtInStock("9400000631", "review-gate-shirt");
+        await Refresh(productId);
+        const string url = "/api/catalog/products/review-gate-shirt/reviews";
+        const string text = "Works well, fits true to size and the cotton feels good.";
+        var owner = await LoginPhone("9400000631", "Gate Owner");
+        var stranger = await LoginPhone("9620000631", "Gate Stranger");
+        var buyer = await LoginPhone("9620000632", "Gate Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var o = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(o.Status == 201, o.ToString());
+        var sid = o.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET status = 'delivered', delivered_at = UTC_TIMESTAMP(6) WHERE id = @sid", new { sid });
+        Task<Res> Write(Api who, string body = text) => who.Put(url, new { rating = 5, title = "Good", body });
+        var r = await Write(stranger); Assert.True(r.Status == 400, r.ToString()); Assert.Equal("not_purchased", r.ErrorCode);
+        r = await Write(owner); Assert.True(r.Status == 400, r.ToString()); Assert.Equal("own_product", r.ErrorCode);
+        Assert.Equal(200, (await admin.Put("/api/admin/review-settings", new { min_body_chars = 30 })).Status);
+        r = await Write(buyer, "Nice"); Assert.True(r.Status == 400, r.ToString()); Assert.Equal("review_too_short", r.ErrorCode);
+        Assert.Equal(200, (await admin.Put("/api/admin/review-settings", new { min_body_chars = 0 })).Status);
+        r = await Write(buyer); Assert.True(r.Status is 200 or 201, r.ToString());
+        var rid = await ApiFactory.DbScalarAsync<string>("SELECT CAST(id AS CHAR) FROM reviews WHERE sub_order_id = @sid", new { sid });
+        foreach (var act in new[] { "helpful", "report" })
+        {
+            r = await buyer.Post($"/api/reviews/{rid}/{act}", act == "report" ? new { reason = "spam" } : new { });
+            Assert.True(r.Status == 400, act + " " + r);
+            Assert.Equal("own_review", r.ErrorCode);
+        }
+        Assert.Equal(200, (await admin.Put("/api/admin/review-settings", new { feature_reviews = false })).Status);
+        r = await Write(buyer); Assert.True(r.Status == 400, r.ToString()); Assert.Equal("reviews_off", r.ErrorCode);
+        Assert.Equal(200, (await admin.Put("/api/admin/review-settings", new { feature_reviews = true })).Status);
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
