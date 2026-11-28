@@ -3008,5 +3008,67 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(4, seen["fleet"]![subId]!["otp"]!.GetValue<string>().Length);
     }
 
+    [Fact]
+    public async Task Auto_assign_asks_the_nearest_partner_first_then_the_next_and_a_failed_attempt_goes_back_to_the_seller()
+    {
+        var admin = await Admin();
+        var zoneId = Guid.NewGuid().ToString();
+        await ApiFactory.DbExecAsync("INSERT INTO delivery_zones (id, name, city, pincodes, is_active) VALUES (@zoneId, 'Chennai North', 'Chennai', '[\"600001\",\"600028\",\"600040\"]', 1)", new { zoneId });
+        Assert.Equal(200, (await admin.Put("/api/admin/delivery/settings", new { auto_assign = true, offer_seconds = 10, max_offers = 3, stuck_minutes = 30 })).Status);
+        var (variantId, productId, sellerId) = await ShirtInStock("9400000721", "auto-shirt");
+        await ApiFactory.DbExecAsync("UPDATE warehouses SET city = 'Chennai', pincode = '600001', lat = 13.0827, lng = 80.2707 WHERE seller_id = @sellerId", new { sellerId });
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000721", "Auto Owner");
+        var (near, nearId) = await ReadyPartnerAsync(admin, "9600000801", "Near Rider", zoneId, 13.0830, 80.2700);
+        var (far, farId) = await ReadyPartnerAsync(admin, "9600000802", "Far Rider", zoneId, 13.1200, 80.2900);
+        var buyer = await LoginPhone("9600000803", "Auto Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var placed = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(placed.Status == 201, placed.ToString());
+        var orderId = placed.Json["order"]!["id"]!.GetValue<string>();
+        var subId = placed.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+        await owner.Post($"/api/seller/orders/{subId}/confirm");
+        var ready = await owner.Post($"/api/seller/orders/{subId}/ready-for-pickup");   // straight from confirmed: packs it too
+        Assert.True(ready.Status == 200, ready.ToString());
+        Assert.Equal("packed", ready.Json["status"]!.GetValue<string>());
+        Assert.Equal("offered", ready.Json["fleet"]!["step"]!["status"]!.GetValue<string>());
+        var first = (await near.Get("/api/delivery/feed")).Json["offers"]!.AsArray();
+        Assert.Single(first);
+        Assert.Empty((await far.Get("/api/delivery/feed")).Json["offers"]!.AsArray());
+
+        // nobody answers in time: the request moves to the next partner
+        var firstId = first[0]!["id"]!.GetValue<string>();
+        await ApiFactory.DbExecAsync("UPDATE delivery_assignments SET expires_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 SECOND) WHERE id = @firstId", new { firstId });
+        Assert.Equal("offer_expired", (await near.Post($"/api/delivery/offers/{firstId}/accept")).ErrorCode);
+        var second = (await far.Get("/api/delivery/feed")).Json["offers"]!.AsArray();
+        Assert.Single(second);
+        // the second declines and nobody else is free: the package waits in the staff queue with both tries on it
+        await far.Post($"/api/delivery/offers/{second[0]!["id"]!.GetValue<string>()}/reject", new { reason = "too_far" });
+        var queue = (await admin.Get("/api/admin/delivery/queue")).Json;
+        Assert.Equal(1, queue["counts"]!["waiting"]!.GetValue<int>());
+        Assert.Equal(new[] { "expired", "rejected" }, queue["items"]![0]!["tries"]!.AsArray().Select(t => t!["status"]!.GetValue<string>()).ToArray());
+
+        // staff assign directly (the partner agreed on the phone); picked up, then the customer is not available
+        var direct = await admin.Post("/api/admin/delivery/assign", new { sub_order_id = subId, partner_id = nearId, direct = true });
+        Assert.Equal("accepted", direct.Json["status"]!.GetValue<string>());
+        var tripId = direct.Json["id"]!.GetValue<string>();
+        var code = (await owner.Get($"/api/seller/orders/{subId}")).Json["fleet"]!["pickup_code"]!.GetValue<string>();
+        var trip = $"/api/delivery/trips/{tripId}";
+        Assert.Equal("picked", (await near.Post($"{trip}/status", new { to = "picked", code })).Json["status"]!.GetValue<string>());
+        var failed = await near.Post($"{trip}/fail", new { reason = "not_available", note = "Phone switched off" });
+        Assert.Equal("failed", failed.Json["status"]!.GetValue<string>());
+        Assert.Contains("Customer not available", failed.Json["fail_reason"]!.GetValue<string>());
+        Assert.Equal(1, (await admin.Get("/api/admin/delivery/queue?tab=failed")).Json["counts"]!["failed"]!.GetValue<int>());
+        var back = await admin.Post($"/api/admin/delivery/assignments/{tripId}/resolve", new { action = "return" });
+        Assert.Equal("return", back.Json["kind"]!.GetValue<string>());
+        Assert.Equal("picked", back.Json["status"]!.GetValue<string>());
+        var backId = back.Json["id"]!.GetValue<string>();
+        Assert.Equal("wrong_code", (await near.Post($"/api/delivery/trips/{backId}/returned", new { code = code == "0000" ? "1111" : "0000" })).ErrorCode);
+        Assert.Equal("delivered", (await near.Post($"/api/delivery/trips/{backId}/returned", new { code })).Json["status"]!.GetValue<string>());
+        Assert.Equal("cancelled", (await buyer.Get($"/api/orders/{orderId}")).Json["sub_orders"]![0]!["status"]!.GetValue<string>());   // back with the seller
+        Assert.Equal(10, await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }));   // stock is back
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
