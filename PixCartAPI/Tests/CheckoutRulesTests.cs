@@ -2538,5 +2538,28 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(0, await ApiFactory.DbScalarAsync<int>("SELECT quantity FROM inventory_levels WHERE variant_id = @variantId", new { variantId }));
     }
 
+    [Fact]
+    public async Task A_seller_suspended_mid_order_cannot_take_new_orders_or_ship_but_the_buyer_can_cancel()
+    {
+        var admin = await Admin();
+        var (varA, prodA, sellerA) = await ShirtInStock("9400000591", "suspend-shirt");
+        await Refresh(prodA);
+        var ownerA = await LoginPhone("9400000591", "Owner Z");
+        var buyer = await LoginPhone("9620000591", "Suspend Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = varA, qty = 1 });
+        var r = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(r.Status == 201, r.ToString());
+        var order = r.Json["order"]!; var orderId = order["id"]!.GetValue<string>();
+        var sid = order["sub_orders"]![0]!["id"]!.GetValue<string>();
+        Assert.Equal(200, (await admin.Post($"/api/admin/sellers/{sellerA}/suspend", new { reason = "Fake products reported" })).Status);
+        await buyer.Post("/api/cart/items", new { variant_id = varA, qty = 1 });
+        var r2 = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(r2.Status == 400, r2.ToString());
+        Assert.Equal("cart_empty", r2.ErrorCode);
+        Assert.Equal(403, (await ownerA.Post($"/api/seller/orders/{sid}/confirm")).Status);
+        Assert.Equal(200, (await buyer.Post($"/api/orders/{orderId}/cancel", new { reason = "Ordered by mistake" })).Status);
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
