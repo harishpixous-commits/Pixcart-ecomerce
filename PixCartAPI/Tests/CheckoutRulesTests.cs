@@ -2858,5 +2858,49 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(422, (await b.Get("/api/orders/buy-again?limit=99")).Status);
     }
 
+    [Fact]
+    public async Task Seller_ad_campaigns_are_validated_reviewed_paused_reported_and_private_to_their_seller()
+    {
+        var admin = await Admin();
+        var (_, productId, _) = await ShirtInStock("9400000691", "ad-ctl-shirt");
+        var (_, otherProductId, _) = await ShirtInStock("9400000692", "ad-ctl-other", "33RIVAL1234K1Z");
+        await Refresh(productId); await Refresh(otherProductId);
+        var seller = await LoginPhone("9400000691", "Ad Control Owner");
+        var rival = await LoginPhone("9400000692", "Ad Rival");
+        object Camp(long bid = 5000, long budget = 10000, Guid[]? products = null, string[]? kw = null) =>
+            new { name = "Shirt push", product_ids = products ?? new[] { productId }, placements = new[] { "search", "product", "home" }, bid_paise = bid, daily_budget_paise = budget, keywords = kw ?? Array.Empty<string>() };
+        Assert.Equal("bid_too_low", (await seller.Post("/api/seller/ads", Camp(bid: 100))).ErrorCode);
+        Assert.Equal("budget_too_low", (await seller.Post("/api/seller/ads", Camp(budget: 5000))).ErrorCode);
+        Assert.Equal("invalid_products", (await seller.Post("/api/seller/ads", Camp(products: new[] { otherProductId }))).ErrorCode);
+        Assert.Equal(422, (await seller.Post("/api/seller/ads", Camp(budget: 4000))).Status);
+        var made = await seller.Post("/api/seller/ads", Camp(kw: new[] { "Kurta ", "kurta" }));
+        Assert.True(made.Status == 201, made.ToString());
+        Assert.Equal("pending", made.Json["status"]!.GetValue<string>());
+        Assert.Equal("kurta", Assert.Single(made.Json["keywords"]!.AsArray())!.GetValue<string>());
+        var id = made.Json["id"]!.GetValue<string>();
+        using (var anon = Factory.Browser())
+            Assert.Empty((await anon.Get("/api/ads/serve?placement=search&q=kurta")).Json["items"]!.AsArray());   // not approved: never shown
+        Assert.Equal("active", (await admin.Post($"/api/admin/ads/{id}/approve")).Json["status"]!.GetValue<string>());
+        Assert.Equal("paused", (await seller.Post($"/api/seller/ads/{id}/pause")).Json["status"]!.GetValue<string>());
+        Assert.Equal("active", (await seller.Post($"/api/seller/ads/{id}/resume")).Json["status"]!.GetValue<string>());
+        Assert.Equal(422, (await seller.Post($"/api/seller/ads/{id}/explode")).Status);
+        Assert.Equal(404, (await rival.Get($"/api/seller/ads/{id}/report")).Status);
+        Assert.Equal(404, (await rival.Post($"/api/seller/ads/{id}/pause")).Status);
+        var rep = await seller.Get($"/api/seller/ads/{id}/report");
+        Assert.Equal(200, rep.Status);
+        Assert.Empty(rep.Json["products"]!.AsArray());   // nothing served yet
+        Assert.Equal(422, (await seller.Get($"/api/seller/ads/{id}/report?days=500")).Status);
+        Assert.Equal("reason_required", (await admin.Post($"/api/admin/ads/{id}/reject", new { reason = "no" })).ErrorCode);
+        Assert.Equal("rejected", (await admin.Post($"/api/admin/ads/{id}/reject", new { reason = "Misleading product" })).Json["status"]!.GetValue<string>());
+        Assert.Equal(1, (await admin.Get("/api/admin/ads?status=all")).Json["total"]!.GetValue<int>());
+        Assert.Equal(0, (await admin.Get("/api/admin/ads?status=active")).Json["total"]!.GetValue<int>());
+        try
+        {
+            Assert.Equal(200, (await admin.Put("/api/admin/settings", new { feature_ads = false })).Status);
+            Assert.Equal("ads_off", (await seller.Post("/api/seller/ads", Camp())).ErrorCode);
+        }
+        finally { await admin.Put("/api/admin/settings", new { feature_ads = true }); }
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }

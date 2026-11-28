@@ -548,3 +548,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 211: tests only. A guest cart merges into the account cart: unknown items are skipped, more than 10 of one item is refused (422), merging again adds no new lines. Same in both stacks (.NET had no test for this route), no bug found.
 - Push 212 (.NET only): seller deals tested end to end (approval wait, reject reason, deal price, cancel, deals_off).
 - Push 213 (.NET only): buy-again tested (signed in, delivered only, still on sale, per shopper, limit range).
+- Push 214 (.NET only): seller ad campaign controls tested (validation codes, keyword cleanup, approval, pause/resume, other seller 404, report, reject reason, ads_off).
