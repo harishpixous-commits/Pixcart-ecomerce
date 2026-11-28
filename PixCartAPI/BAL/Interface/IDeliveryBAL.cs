@@ -9,6 +9,7 @@ public interface IDeliveryBAL
     Task<JsonObject> OptionsAsync();
     Task<DeliveryBoyModel> RequirePartnerAsync(UserModel user);
     Task<DeliveryBoyModel> RequireApprovedAsync(UserModel user);
+    Task<DeliveryBoyModel> RequireTripPartnerAsync(UserModel user);
     Task<JsonObject> MeAsync(UserModel user);
     Task<JsonObject> RegisterAsync(UserModel user, DeliveryProfile profile);
     Task<JsonObject> UpdateMeAsync(UserModel user, DeliveryProfile profile);

@@ -3070,5 +3070,74 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(10, await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }));   // stock is back
     }
 
+    [Fact]
+    public async Task Staff_can_close_a_trip_when_the_partners_phone_died_and_switching_a_partner_off_keeps_packages_in_hand()
+    {
+        var admin = await Admin();
+        var zoneId = Guid.NewGuid().ToString();
+        await ApiFactory.DbExecAsync("INSERT INTO delivery_zones (id, name, city, pincodes, is_active) VALUES (@zoneId, 'Chennai South', 'Chennai', '[\"600001\",\"600028\",\"600040\"]', 1)", new { zoneId });
+        Assert.Equal(200, (await admin.Put("/api/admin/delivery/settings", new { auto_assign = false, fleet_mode = "zones" })).Status);
+        var (variantId, productId, sellerId) = await ShirtInStock("9400000731", "off-shirt");
+        await ApiFactory.DbExecAsync("UPDATE warehouses SET city = 'Chennai', pincode = '600001' WHERE seller_id = @sellerId", new { sellerId });
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000731", "Off Owner");
+        var (rider, pid) = await ReadyPartnerAsync(admin, "9600000961", "Off Rider", zoneId, 13.083, 80.271);
+        async Task<string> ReadyOrder(string phone)
+        {
+            var b = await LoginPhone(phone, "Buyer " + phone[^3..]);
+            var addr = await AddAddress(b, state: "33");
+            await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+            var r = await b.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+            Assert.True(r.Status == 201, r.ToString());
+            var sid = r.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+            await owner.Post($"/api/seller/orders/{sid}/confirm");
+            Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/ready-for-pickup")).Status);
+            return sid;
+        }
+        async Task<string> Code(string sid) => (await owner.Get($"/api/seller/orders/{sid}")).Json["fleet"]!["pickup_code"]!.GetValue<string>();
+
+        // the partner's phone died after handing over: staff confirm it from the order page
+        var s1 = await ReadyOrder("9600000962");
+        var t1 = (await admin.Post("/api/admin/delivery/assign", new { sub_order_id = s1, partner_id = pid, direct = true })).Json["id"]!.GetValue<string>();
+        Assert.Equal(200, (await rider.Post($"/api/delivery/trips/{t1}/status", new { to = "picked", code = await Code(s1) })).Status);
+        var closed = await admin.Post($"/api/admin/sub-orders/{s1}/deliver");
+        Assert.True(closed.Status == 200, closed.ToString());
+        Assert.Equal("delivered", closed.Json["sub_orders"]![0]!["status"]!.GetValue<string>());
+        var done = (await admin.Get($"/api/admin/delivery/trips/{t1}")).Json;
+        Assert.Equal("delivered", done["status"]!.GetValue<string>());
+        Assert.Equal(3000, done["fee"]!.GetValue<long>());
+        Assert.True(done["cod_amount"]!.GetValue<long>() > 0);
+        Assert.Equal(done["cod_amount"]!.GetValue<long>(), done["cod_collected"]!.GetValue<long>());
+        Assert.Contains(done["log"]!.AsArray(), x => x!["note"]!.GetValue<string>().StartsWith("Marked delivered by staff"));
+        var feed = (await rider.Get("/api/delivery/feed")).Json;
+        Assert.Empty(feed["active"]!.AsArray());
+        Assert.Equal(done["cod_amount"]!.GetValue<long>(), feed["cash_in_hand"]!.GetValue<long>());
+        Assert.Equal(1, feed["today"]!["trips"]!.GetValue<int>());
+
+        // one package picked up, another only offered; then staff switch the partner off
+        var s2 = await ReadyOrder("9600000963"); var s3 = await ReadyOrder("9600000964");
+        var picked = (await admin.Post("/api/admin/delivery/assign", new { sub_order_id = s2, partner_id = pid, direct = true })).Json["id"]!.GetValue<string>();
+        Assert.Equal(200, (await rider.Post($"/api/delivery/trips/{picked}/status", new { to = "picked", code = await Code(s2) })).Status);
+        var offered = (await admin.Post("/api/admin/delivery/assign", new { sub_order_id = s3, partner_id = pid })).Json;
+        Assert.Equal("offered", offered["status"]!.GetValue<string>());
+        var off = await admin.Post($"/api/admin/delivery/partners/{pid}/active", new { active = false, reason = "Documents expired" });
+        Assert.True(off.Status == 200, off.ToString());
+        Assert.Equal(1, off.Json["trips_in_hand"]!.GetValue<int>());
+        Assert.False(off.Json["is_online"]!.GetValue<bool>());
+        var waiting = (await admin.Get("/api/admin/delivery/queue")).Json["items"]!.AsArray().Select(i => i!["sub_order_id"]!.GetValue<string>()).ToList();
+        Assert.Contains(s3, waiting); Assert.DoesNotContain(s2, waiting);
+        feed = (await rider.Get("/api/delivery/feed")).Json;
+        Assert.Empty(feed["offers"]!.AsArray());
+        Assert.False(feed["taking_requests"]!.GetValue<bool>());
+        Assert.Equal(picked, Assert.Single(feed["active"]!.AsArray())!["id"]!.GetValue<string>());
+        Assert.Equal(403, (await rider.Post("/api/delivery/me/online", new { online = true })).Status);
+        Assert.Contains((await rider.Post($"/api/delivery/offers/{offered["id"]!.GetValue<string>()}/accept")).Status, new[] { 403, 409 });
+        // the package in hand can still be delivered or brought back, and its location is still shared
+        Assert.Equal(200, (await rider.Post("/api/delivery/me/location", new { lat = 13.07, lng = 80.26 })).Status);
+        Assert.Equal(200, (await rider.Post($"/api/delivery/trips/{picked}/status", new { to = "on_the_way" })).Status);
+        var failed = await rider.Post($"/api/delivery/trips/{picked}/fail", new { reason = "not_available" });
+        Assert.Equal("failed", failed.Json["status"]!.GetValue<string>());
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }

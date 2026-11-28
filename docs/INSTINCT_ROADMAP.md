@@ -553,3 +553,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 216: cart limit (50 different items, cart_full) and wishlist limit (200, wishlist_full) tested.
 - Push 217 (.NET only): partner pipeline tested: register, approve, go online, location, staff offer, decline, accept, store pickup with the seller's code, shopper tracking.
 - Push 218 (.NET only): auto-assign tested: nearest partner first, expiry moves on, both tries on the queue, direct assign, failed attempt, return to seller with code, stock back.
+- Push 219 (.NET, BUG FIX): a partner switched off or with deliveries paused could not finish a package already in hand (feed, location, status, deliver, fail, returned were refused). Now only new requests stop, as in the Python version. Test added with the staff-marks-delivered flow.

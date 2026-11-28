@@ -76,6 +76,15 @@ public partial class DeliveryBAL(
         return b;
     }
 
+    /// <summary>For finishing work already in hand: an approved partner may complete (or return) packages they carry even when their
+    /// account was switched off or deliveries are paused; only new requests stop (reference: trip_partner).</summary>
+    public async Task<DeliveryBoyModel> RequireTripPartnerAsync(UserModel user)
+    {
+        var b = await RequirePartnerAsync(user);
+        if (b.KycStatus != "approved") throw new ForbiddenException("Your account is not approved yet");
+        return b;
+    }
+
     // ------------------------------------------------------------------------- options and profile
 
     /// <summary>For the join page and the registration form, no sign-in needed (reference: GET /options).</summary>

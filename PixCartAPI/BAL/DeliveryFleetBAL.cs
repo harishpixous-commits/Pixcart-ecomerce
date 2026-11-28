@@ -791,7 +791,7 @@ public partial class DeliveryFleetBAL(
         if (to is not ("at_store" or "picked" or "on_the_way" or "reached"))
             throw new AppException("to must be one of at_store, picked, on_the_way, reached", "validation", 422);
         if (code.Length > 8) throw new AppException("code must be at most 8 characters", "validation", 422);
-        var boy = await partners.RequireApprovedAsync(user);
+        var boy = await partners.RequireTripPartnerAsync(user);
         await using var uow = await db.BeginAsync();
         var a = await OwnTripAsync(assignmentId, boy, uow, "Delivery");
         var allowed = a.Kind switch
@@ -904,7 +904,7 @@ public partial class DeliveryFleetBAL(
         if (otp.Length > 8) throw new AppException("otp must be at most 8 characters", "validation", 422);
         if (codCollected is < 0 or > 100_000_000)
             throw new AppException("cod_collected must be between 0 and 100000000", "validation", 422);
-        var boy = await partners.RequireApprovedAsync(user);
+        var boy = await partners.RequireTripPartnerAsync(user);
         var key = "";
         if (proofPhoto is not null)
             key = (await images.SavePrivateAsync(proofPhoto, $"delivery-proof/{assignmentId}")).Key;
@@ -985,7 +985,7 @@ public partial class DeliveryFleetBAL(
     public async Task<JsonObject> FailAsync(UserModel user, Guid assignmentId, string reason, string note, decimal? lat, decimal? lng)
     {
         if (note.Length > 200) throw new AppException("note must be at most 200 characters", "validation", 422);
-        var boy = await partners.RequireApprovedAsync(user);
+        var boy = await partners.RequireTripPartnerAsync(user);
         await using var uow = await db.BeginAsync();
         var a = await OwnTripAsync(assignmentId, boy, uow, "Delivery");
         if (a.Kind == "pickup")
@@ -1049,7 +1049,7 @@ public partial class DeliveryFleetBAL(
     public async Task<JsonObject> ReturnedAsync(UserModel user, Guid assignmentId, string code, decimal? lat, decimal? lng)
     {
         if (code.Length > 8) throw new AppException("code must be at most 8 characters", "validation", 422);
-        var boy = await partners.RequireApprovedAsync(user);
+        var boy = await partners.RequireTripPartnerAsync(user);
         await using var uow = await db.BeginAsync();
         var a = await OwnTripAsync(assignmentId, boy, uow, "Delivery");
         var cfg = await deliverySettings.GetAsync();
@@ -1127,7 +1127,7 @@ public partial class DeliveryFleetBAL(
     {
         if (lat is < -90 or > 90 || lng is < -180 or > 180)
             throw new AppException("lat must be between -90 and 90, lng between -180 and 180", "validation", 422);
-        var boy = await partners.RequireApprovedAsync(user);
+        var boy = await partners.RequireTripPartnerAsync(user);
         await rateLimit.RateLimitAsync($"dloc:{boy.Id}", 40, 60);
         await fleet.UpdateLocationAsync(boy.Id, Math.Round(lat, 6), Math.Round(lng, 6), DateTimeFunctions.UtcNow());
         return new JsonObject { ["ok"] = true };
@@ -1135,7 +1135,7 @@ public partial class DeliveryFleetBAL(
 
     public async Task<JsonObject> FeedAsync(UserModel user)
     {
-        var boy = await partners.RequireApprovedAsync(user);
+        var boy = await partners.RequireTripPartnerAsync(user);
         await using var uow = await db.BeginAsync();
         await SweepAsync(uow);
         var now = DateTimeFunctions.UtcNow();
