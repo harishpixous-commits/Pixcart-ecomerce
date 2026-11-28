@@ -202,3 +202,39 @@ async def test_checkout_refuses_cod_over_the_limit_cod_switched_off_too_many_uni
     other = await login_phone(client, "9500000333", name="Late Buyer")
     r = await other.post("/api/cart/items", {"variant_id": vid, "qty": 1})
     assert r.status_code == 400 and r.json()["error"]["code"] == "out_of_stock", r.text
+
+
+async def test_the_checkout_quote_says_why_a_coupon_cannot_be_used(client, admin, categories):
+    from datetime import timedelta
+    from sqlalchemy import update
+    from app.db import utcnow
+    from app.models import Coupon
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    for code in ("EXPIRED", "SOON", "GONE", "BIGSPEND", "FIRST", "ONCE"):
+        assert (await admin.post("/api/admin/coupons", {"code": code, "kind": "flat", "value": 1000, "usage_limit": 100, "per_user_limit": 1, "show_on_checkout": False})).status_code == 201
+    async with SessionLocal() as s:
+        async def edit(code, **v):
+            await s.execute(update(Coupon).where(Coupon.code == code).values(**v))
+        await edit("EXPIRED", ends_at=utcnow() - timedelta(days=1))
+        await edit("SOON", starts_at=utcnow() + timedelta(days=1))
+        await edit("GONE", usage_limit=1, used_count=1)
+        await edit("BIGSPEND", min_order_paise=99999999)
+        await edit("FIRST", first_order_only=True)
+        await s.commit()
+    buyer = await login_phone(client, "9500000334", name="Coupon Why")
+    addr = await add_address(buyer, state="33")
+    vid = shirt["variants"][0]["id"]
+    await buyer.post("/api/cart/items", {"variant_id": vid, "qty": 1})
+
+    async def why(code):
+        return (await buyer.post("/api/checkout/quote", {"address_id": addr, "payment_method": "cod", "coupon_code": code})).json()["coupon"]["error"]
+
+    assert "expired" in await why("EXPIRED")
+    assert "not active yet" in await why("SOON")
+    assert "fully used" in await why("GONE")
+    assert "more to use this coupon" in await why("BIGSPEND")
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key(), "coupon_code": "ONCE"})
+    assert r.status_code == 201, r.text
+    await buyer.post("/api/cart/items", {"variant_id": vid, "qty": 1})
+    assert "already used" in await why("ONCE")
+    assert "first order only" in await why("FIRST")
