@@ -278,3 +278,15 @@ async def test_review_gates_give_clear_codes_for_non_buyers_own_products_short_t
     assert (await admin.put("/api/admin/review-settings", {"feature_reviews": False})).status_code == 200
     assert code(await write(buyer)) == (400, "reviews_off")
     assert (await admin.put("/api/admin/review-settings", {"feature_reviews": True})).status_code == 200
+
+
+async def test_guest_cart_merge_skips_unknown_items_and_refuses_too_many_of_one_item(client, admin, categories):
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    buyer = await login_phone(client, "9500000337", name="Guest Merger")
+    a, b = shirt["variants"][0]["id"], phone["variants"][0]["id"]
+    r = await buyer.post("/api/cart/merge", {"items": [{"variant_id": a, "qty": 2}, {"variant_id": str(uuid.uuid4()), "qty": 1}, {"variant_id": b, "qty": 10}]})
+    assert r.status_code == 200, r.text
+    assert sorted(line["qty"] for g in r.json()["groups"] for line in g["lines"]) == [2, 10]
+    assert (await buyer.post("/api/cart/merge", {"items": [{"variant_id": b, "qty": 99}]})).status_code == 422
+    again = await buyer.post("/api/cart/merge", {"items": [{"variant_id": a, "qty": 2}]})
+    assert again.status_code == 200 and len([line for g in again.json()["groups"] for line in g["lines"]]) == 2
