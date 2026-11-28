@@ -2726,5 +2726,53 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(500, mine["spend_paise"]!.GetValue<long>());
     }
 
+    [Fact]
+    public async Task A_package_the_sellers_courier_brought_back_is_cancelled_with_stock_back_and_a_prepaid_refund()
+    {
+        var (variantId, productId, sellerId) = await ShirtInStock("9400000651", "rto-shirt");
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000651", "RTO Owner");
+        async Task<int> Stock() => await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @variantId", new { variantId });
+        async Task<(string Id, JsonNode Order)> Place(string phone, string name, int qty)
+        {
+            var b = await LoginPhone(phone, name);
+            var addr = await AddAddress(b, state: "33");
+            await b.Post("/api/cart/items", new { variant_id = variantId, qty });
+            var r = await b.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+            Assert.True(r.Status == 201, r.ToString());
+            return (r.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>(), r.Json["order"]!);
+        }
+        async Task Ship(string sid)
+        {
+            Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/confirm")).Status);
+            Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/pack")).Status);
+            Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/ship", new { courier_name = "DTDC", tracking_number = "AWB55555" })).Status);
+        }
+        var (sub1, _) = await Place("9620000651", "Away From Home", 2);
+        var early = await owner.Post($"/api/seller/orders/{sub1}/rto", new { });
+        Assert.Equal("not_shipped", early.ErrorCode);
+        await Ship(sub1);
+        Assert.Equal(8, await Stock());
+        var r1 = await owner.Post($"/api/seller/orders/{sub1}/rto", new { note = "Customer refused the package" });
+        Assert.True(r1.Status == 200, r1.ToString());
+        Assert.Equal("cancelled", r1.Json["status"]!.GetValue<string>());
+        Assert.Equal(10, await Stock());
+        Assert.StartsWith("Returned to the seller by the courier (RTO): Customer refused", await ApiFactory.DbScalarAsync<string>("SELECT cancel_reason FROM sub_orders WHERE id = @sub1", new { sub1 }));
+        Assert.Equal("seller", await ApiFactory.DbScalarAsync<string>("SELECT cancelled_by FROM sub_orders WHERE id = @sub1", new { sub1 }));
+        Assert.Equal(0, await ApiFactory.DbScalarAsync<long>("SELECT COUNT(*) FROM seller_ledger WHERE sub_order_id = @sub1", new { sub1 }));   // no sale is ever posted
+
+        // prepaid: the customer is refunded in full; a package with our delivery partners comes back through them instead
+        var (sub2, order2) = await Place("9620000652", "Prepaid Away", 1);
+        var orderId = order2["id"]!.GetValue<string>(); var total = order2["grand_total"]!.GetValue<long>();
+        await ApiFactory.DbExecAsync("UPDATE orders SET payment_method = 'online', payment_status = 'paid' WHERE id = @orderId", new { orderId });
+        await ApiFactory.DbExecAsync("INSERT INTO payments (id, order_id, provider, provider_order_id, provider_payment_id, amount_paise, currency, status, method, error) VALUES (UUID(), @orderId, 'razorpay', 'order_SYNTH_R', 'pay_SYNTH_RTO', @total, 'INR', 'captured', '', '')", new { orderId, total });
+        await Ship(sub2);
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET shipping_provider = 'fleet' WHERE id = @sub2", new { sub2 });
+        Assert.Equal("not_own_courier", (await owner.Post($"/api/seller/orders/{sub2}/rto", new { })).ErrorCode);
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET shipping_provider = 'manual' WHERE id = @sub2", new { sub2 });
+        Assert.Equal("cancelled", (await owner.Post($"/api/seller/orders/{sub2}/rto", new { })).Json["status"]!.GetValue<string>());
+        Assert.Equal(total, await ApiFactory.DbScalarAsync<long>("SELECT COALESCE(SUM(amount_paise), 0) FROM refunds WHERE sub_order_id = @sub2", new { sub2 }));
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
