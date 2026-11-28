@@ -2902,5 +2902,29 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         finally { await admin.Put("/api/admin/settings", new { feature_ads = true }); }
     }
 
+    [Fact]
+    public async Task A_cart_holds_50_different_items_and_a_wishlist_200()
+    {
+        var (variantId, productId, _) = await ShirtInStock("9400000701", "cap-shirt");
+        var (_, otherProductId, _) = await ShirtInStock("9400000702", "cap-other", "33CAPPY1234K1Z");
+        await Refresh(productId); await Refresh(otherProductId);
+        var b = await LoginPhone("9620000701", "Hoarder");
+        var userId = b.User["id"]!.GetValue<string>();
+        // the rows are filler: they only need to be counted, so the foreign keys are skipped while they are written
+        const string fill = "SET FOREIGN_KEY_CHECKS = 0; INSERT INTO {0} {1} WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {2}) SELECT {3} FROM n; SET FOREIGN_KEY_CHECKS = 1;";
+        await ApiFactory.DbExecAsync(string.Format(fill, "cart_items", "(user_id, variant_id, qty, id)", 50, "@userId, UUID(), 1, UUID()"), new { userId });
+        var full = await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        Assert.Equal("cart_full", full.ErrorCode);
+        // a line already in the cart can still change when the cart is full: drop one filler and add the real one, then raise it
+        await ApiFactory.DbExecAsync("DELETE FROM cart_items WHERE user_id = @userId LIMIT 1", new { userId });
+        Assert.Equal(200, (await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 })).Status);
+        Assert.Equal(200, (await b.Post("/api/cart/items", new { variant_id = variantId, qty = 2 })).Status);
+
+        Assert.Equal(200, (await b.Put($"/api/wishlist/{productId}")).Status);
+        await ApiFactory.DbExecAsync(string.Format(fill, "wishlist_items", "(user_id, product_id, created_at)", 199, "@userId, UUID(), UTC_TIMESTAMP(6)"), new { userId });
+        Assert.Equal(200, (await b.Put($"/api/wishlist/{productId}")).Status);   // already on the list: no change
+        Assert.Equal("wishlist_full", (await b.Put($"/api/wishlist/{otherProductId}")).ErrorCode);
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
