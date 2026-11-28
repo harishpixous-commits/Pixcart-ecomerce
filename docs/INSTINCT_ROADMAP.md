@@ -549,3 +549,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 212 (.NET only): seller deals tested end to end (approval wait, reject reason, deal price, cancel, deals_off).
 - Push 213 (.NET only): buy-again tested (signed in, delivered only, still on sale, per shopper, limit range).
 - Push 214 (.NET only): seller ad campaign controls tested (validation codes, keyword cleanup, approval, pause/resume, other seller 404, report, reject reason, ads_off).
+- Push 215 (.NET only): delivery partner registration tested (checklist, ID rules, documents, bank/UPI, submit lock, registration_closed).

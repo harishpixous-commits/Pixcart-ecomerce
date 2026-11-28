@@ -83,6 +83,69 @@ public class DeliveryTrackingTests(ApiFactory factory) : ApiTest(factory)
     // ------------------------------------------------------------------------------------------------------- helpers
 
     [Fact]
+    public async Task A_delivery_partner_registers_fills_the_checklist_and_is_locked_once_submitted()
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(400, 400); bitmap.Erase(SkiaSharp.SKColors.Red); using var image = SkiaSharp.SKImage.FromBitmap(bitmap); using var encoded = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100); var png = encoded.ToArray();
+        var pdf = System.Text.Encoding.ASCII.GetBytes("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+        var rider = await LoginPhone("9600000401", "Selvi Kumar");
+        var opts = await Factory.Browser().Get("/api/delivery/options");
+        Assert.True(opts.Json["registration_open"]!.GetValue<bool>());
+        Assert.Equal("not_registered", (await rider.Get("/api/delivery/me")).ErrorCode);
+        Assert.Equal(422, (await rider.Post("/api/delivery/register", new { name = "Selvi Kumar", vehicle_no = "HELLO" })).Status);
+        var r = await rider.Post("/api/delivery/register", new { name = "Selvi Kumar", city = "Coimbatore", vehicle_type = "scooter", vehicle_no = "tn38 cd 4321" });
+        Assert.True(r.Status == 201, r.ToString());
+        Assert.Equal("draft", r.Json["kyc_status"]!.GetValue<string>());
+        Assert.Equal("TN38 CD 4321", r.Json["vehicle_no"]!.GetValue<string>());
+        Assert.Equal(409, (await rider.Post("/api/delivery/register", new { name = "Again" })).Status);
+
+        var p = (await rider.Get("/api/delivery/me")).Json;
+        Assert.False(p["can_submit"]!.GetValue<bool>());
+        var missing = p["checklist"]!.AsArray().Where(i => !i!["done"]!.GetValue<bool>()).Select(i => i!["key"]!.GetValue<string>()).OrderBy(x => x).ToArray();
+        Assert.Equal(new[] { "bank", "id_proof", "license", "photo", "profile" }, missing);
+        Assert.Equal("incomplete", (await rider.Post("/api/delivery/me/submit")).ErrorCode);
+
+        Assert.Equal("invalid_id", (await rider.Put("/api/delivery/me", new { id_proof_type = "pan", id_proof_no = "12345" })).ErrorCode);
+        p = (await rider.Put("/api/delivery/me", new { address = "4 Lake View, Saibaba Colony", license_no = "tn38 20190054321", id_proof_type = "aadhaar", id_proof_no = "2345 6789 0123" })).Json;
+        Assert.Equal("0123", p["id_proof_last4"]!.GetValue<string>());
+        Assert.Equal("TN38 20190054321", p["license_no"]!.GetValue<string>());
+
+        Task<Res> Upload(string kind, byte[] bytes, string name, string type)
+        {
+            var form = new MultipartFormDataContent(); var part = new ByteArrayContent(bytes); part.Headers.ContentType = new(type); form.Add(part, "file", name);
+            return rider.B.SendAsync(HttpMethod.Post, $"/api/delivery/me/docs/{kind}", form, rider.Token);
+        }
+        Assert.Equal(200, (await Upload("photo", png, "me.png", "image/png")).Status);
+        foreach (var kind in new[] { "license", "id_proof" }) { var up = await Upload(kind, pdf, "d.pdf", "application/pdf"); Assert.True(up.Status == 200, up.ToString()); }
+        Assert.Equal(422, (await Upload("passport", pdf, "d.pdf", "application/pdf")).Status);
+        Assert.Equal(200, (await rider.Get("/api/delivery/me/docs/license")).Status);
+        var other = await LoginPhone("9600000402", "Someone Else");
+        Assert.Equal(404, (await other.Get("/api/delivery/me/docs/license")).Status);
+
+        Assert.Equal("account_mismatch", (await rider.Put("/api/delivery/me/bank", new { holder = "Selvi Kumar", account_number = "123456789012", confirm_account_number = "123456789013", ifsc = "SBIN0001234" })).ErrorCode);
+        Assert.Equal("invalid_upi", (await rider.Put("/api/delivery/me/bank", new { holder = "Selvi Kumar", upi = "not a upi" })).ErrorCode);
+        var b = (await rider.Put("/api/delivery/me/bank", new { holder = "Selvi Kumar", upi = "selvi@okaxis" })).Json["bank"]!;
+        Assert.True(b["set"]!.GetValue<bool>());
+        Assert.Equal("selvi@okaxis", b["upi"]!.GetValue<string>());
+
+        Assert.Equal(403, (await rider.Post("/api/delivery/me/online", new { online = true })).Status);   // not approved yet
+        var sub = await rider.Post("/api/delivery/me/submit");
+        Assert.True(sub.Status == 200, sub.ToString());
+        Assert.Equal("submitted", sub.Json["kyc_status"]!.GetValue<string>());
+        Assert.False(sub.Json["editable"]!.GetValue<bool>());
+        Assert.Equal("locked", (await rider.Put("/api/delivery/me", new { vehicle_no = "TN 38 ZZ 9999" })).ErrorCode);
+        Assert.Equal(200, (await rider.Put("/api/delivery/me", new { address = "New address, Coimbatore" })).Status);
+
+        var admin = await Admin();
+        try
+        {
+            Assert.Equal(200, (await admin.Put("/api/admin/delivery/settings", new { registration_open = false })).Status);
+            var late = await LoginPhone("9600000403", "Late Comer");
+            Assert.Equal("registration_closed", (await late.Post("/api/delivery/register", new { name = "Late Comer" })).ErrorCode);
+        }
+        finally { await admin.Put("/api/admin/delivery/settings", new { registration_open = true }); }
+    }
+
+    [Fact]
     public async Task A_partner_hands_over_only_with_the_right_otp_a_photo_and_the_exact_cash()
     {
         var shopper = await LoginPhone("9882000021", "Handover Shopper");
