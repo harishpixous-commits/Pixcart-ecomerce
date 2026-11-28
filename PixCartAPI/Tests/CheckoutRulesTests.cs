@@ -2620,5 +2620,34 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal("out_of_stock", gone.ErrorCode);
     }
 
+    [Fact]
+    public async Task The_checkout_quote_says_why_a_coupon_cannot_be_used()
+    {
+        var admin = await Admin();
+        var (varA, prodA, _) = await ShirtInStock("9400000621", "coupon-why-shirt");
+        await Refresh(prodA);
+        foreach (var code in new[] { "EXPIRED", "SOON", "GONE", "BIGSPEND", "FIRST", "ONCE" })
+            Assert.Equal(201, (await admin.Post("/api/admin/coupons", new { code, description = "", kind = "flat", value = 1000, min_order_paise = 0, usage_limit = 100, per_user_limit = 1, is_active = true, show_on_checkout = false, is_automatic = false })).Status);
+        await ApiFactory.DbExecAsync("UPDATE coupons SET ends_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY) WHERE code = 'EXPIRED'");
+        await ApiFactory.DbExecAsync("UPDATE coupons SET starts_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 1 DAY) WHERE code = 'SOON'");
+        await ApiFactory.DbExecAsync("UPDATE coupons SET usage_limit = 1, used_count = 1 WHERE code = 'GONE'");
+        await ApiFactory.DbExecAsync("UPDATE coupons SET min_order_paise = 99999999 WHERE code = 'BIGSPEND'");
+        await ApiFactory.DbExecAsync("UPDATE coupons SET first_order_only = 1 WHERE code = 'FIRST'");
+        var buyer = await LoginPhone("9620000621", "Coupon Why");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = varA, qty = 1 });
+        async Task<string> Why(string code) => (await buyer.Post("/api/checkout/quote", new { address_id = addr, payment_method = "cod", coupon_code = code })).Json["coupon"]!["error"]!.GetValue<string>();
+        Assert.Contains("expired", await Why("EXPIRED"));
+        Assert.Contains("not active yet", await Why("SOON"));
+        Assert.Contains("fully used", await Why("GONE"));
+        Assert.Contains("more to use this coupon", await Why("BIGSPEND"));
+        // one real order first, then FIRST and ONCE both turn the buyer away
+        var r = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N"), coupon_code = "ONCE" });
+        Assert.True(r.Status == 201, r.ToString());
+        await buyer.Post("/api/cart/items", new { variant_id = varA, qty = 1 });
+        Assert.Contains("already used", await Why("ONCE"));
+        Assert.Contains("first order only", await Why("FIRST"));
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
