@@ -6,7 +6,7 @@ import uuid
 
 from sqlalchemy import func, select
 
-from app.db import SessionLocal
+from app.db import SessionLocal, utcnow
 from app.models import LedgerEntry, Variant
 from tests.conftest import add_address, login_phone
 from tests.test_phase2_money import key, setup, ship_and_deliver
@@ -238,3 +238,43 @@ async def test_the_checkout_quote_says_why_a_coupon_cannot_be_used(client, admin
     await buyer.post("/api/cart/items", {"variant_id": vid, "qty": 1})
     assert "already used" in await why("ONCE")
     assert "first order only" in await why("FIRST")
+
+
+async def test_review_gates_give_clear_codes_for_non_buyers_own_products_short_text_switched_off_and_own_review_votes(client, admin, categories):
+    from sqlalchemy import update
+    from app.models import SubOrder
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    url = f"/api/catalog/products/{shirt['slug']}/reviews"
+    text = "Works well, fits true to size and the cotton feels good."
+    stranger = await login_phone(client, "9500000335", name="Gate Stranger")
+    buyer = await login_phone(client, "9500000336", name="Gate Buyer")
+    addr = await add_address(buyer, state="33")
+    await buyer.post("/api/cart/items", {"variant_id": shirt["variants"][0]["id"], "qty": 1})
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()})
+    assert r.status_code == 201, r.text
+    sid = r.json()["order"]["sub_orders"][0]["id"]
+    async with SessionLocal() as s:
+        await s.execute(update(SubOrder).where(SubOrder.id == uuid.UUID(sid)).values(status="delivered", delivered_at=utcnow()))
+        await s.commit()
+
+    async def write(who, body=text):
+        return await who.put(url, {"rating": 5, "title": "Good", "body": body})
+
+    def code(r):
+        return r.status_code, r.json()["error"]["code"]
+
+    assert code(await write(stranger)) == (400, "not_purchased")
+    assert code(await write(tn)) == (400, "own_product")
+    assert (await admin.put("/api/admin/review-settings", {"min_body_chars": 30})).status_code == 200
+    assert code(await write(buyer, "Nice")) == (400, "review_too_short")
+    assert (await admin.put("/api/admin/review-settings", {"min_body_chars": 0})).status_code == 200
+    r = await write(buyer)
+    assert r.status_code in (200, 201), r.text
+    from app.models import Review
+    async with SessionLocal() as s:
+        rid = str((await s.execute(select(Review.id).where(Review.sub_order_id == uuid.UUID(sid)))).scalar_one())
+    assert code(await buyer.post(f"/api/reviews/{rid}/helpful", {})) == (400, "own_review")
+    assert code(await buyer.post(f"/api/reviews/{rid}/report", {"reason": "spam"})) == (400, "own_review")
+    assert (await admin.put("/api/admin/review-settings", {"feature_reviews": False})).status_code == 200
+    assert code(await write(buyer)) == (400, "reviews_off")
+    assert (await admin.put("/api/admin/review-settings", {"feature_reviews": True})).status_code == 200
