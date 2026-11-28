@@ -3291,5 +3291,41 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(2, (await rider.Get("/api/delivery/earnings")).Json["today"]!["trips"]!.GetValue<int>());   // delivery and pickup both paid
     }
 
+    [Fact]
+    public async Task Charged_ad_clicks_are_capped_per_address_whatever_the_browser_and_the_address_groups_are_right()
+    {
+        // what the limits count: an IPv4 address and its /24, or an IPv6 /64 (one home or phone) and its /48
+        Assert.Equal(("49.36.12.7", "49.36.12.0"), BAL.AdsBAL.AddressAndNetwork("49.36.12.7"));
+        Assert.Equal(("2401:4900:1c2a:4d5e::", "2401:4900:1c2a::"), BAL.AdsBAL.AddressAndNetwork("2401:4900:1c2a:4d5e::3"));
+        Assert.Equal(BAL.AdsBAL.AddressAndNetwork("2401:4900:1c2a:4d5e::1"), BAL.AdsBAL.AddressAndNetwork("2401:4900:1c2a:4d5e::ffff"));
+        Assert.Equal(("49.36.12.7", "49.36.12.0"), BAL.AdsBAL.AddressAndNetwork("::ffff:49.36.12.7"));
+        Assert.Equal(("not-an-ip", "not-an-ip"), BAL.AdsBAL.AddressAndNetwork("not-an-ip"));
+
+        var admin = await Admin();
+        var (_, productId, _) = await ShirtInStock("9400000761", "cap-ad-shirt");
+        await Refresh(productId);
+        var seller = await LoginPhone("9400000761", "Cap Ad Owner");
+        var create = await seller.Post("/api/seller/ads", new { name = "Cap push", product_ids = new[] { productId }, placements = new[] { "home" }, bid_paise = 500, daily_budget_paise = 100000 });
+        var cid = create.Json["id"]!.GetValue<string>();
+        Assert.Equal("active", (await admin.Post($"/api/admin/ads/{cid}/approve")).Json["status"]!.GetValue<string>());
+        Assert.Equal(400, (await admin.Put("/api/admin/settings", new { ads_paid_clicks_per_address = 0 })).Status);
+        Assert.Equal(200, (await admin.Put("/api/admin/settings", new { ads_paid_clicks_per_address = 2, ads_paid_clicks_per_network = 3 })).Status);
+        try
+        {
+            for (var i = 0; i < 4; i++)   // one address: a new visitor and browser each time; two clicks are charged
+            {
+                using var b = Factory.Browser();
+                b.UserAgent = $"Phone {i}";
+                var served = await b.Get("/api/ads/serve?placement=home");
+                Assert.Equal(302, (await b.Get($"/api/ads/click?t={Token(served)}", null, new Dictionary<string, string> { ["Cookie"] = $"pc_vid={b.Cookies["pc_vid"]}" })).Status);
+            }
+            var mine = (await seller.Get("/api/seller/ads")).Json["campaigns"]![0]!;
+            Assert.Equal(2, mine["stats"]!["clicks"]!.GetValue<int>());
+            Assert.Equal(2, mine["stats"]!["invalid_clicks"]!.GetValue<int>());
+            Assert.Equal(1000, mine["spend_paise"]!.GetValue<long>());
+        }
+        finally { await admin.Put("/api/admin/settings", new { ads_paid_clicks_per_address = 3, ads_paid_clicks_per_network = 10 }); }
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }

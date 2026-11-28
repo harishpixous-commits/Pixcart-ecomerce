@@ -188,7 +188,7 @@ public partial class AdsBAL(AdsDAL ads, IPlatformSettingsBAL platform, IRateLimi
         if (valid && !repeat)
         {
             var cfg = await platform.GetAsync();
-            var dayStart = DateTime.SpecifyKind(day, DateTimeKind.Unspecified);
+            var dayStart = DateTime.SpecifyKind(day.AddMinutes(-330), DateTimeKind.Unspecified);   // midnight in India, as the UTC time the click rows are stored in
             var (byAddress, byNetwork) = await ads.PaidClickCountsAsync(cid, ipHash, netHash, dayStart, uow);
             valid = byAddress < cfg.Int("ads_paid_clicks_per_address") && byNetwork < cfg.Int("ads_paid_clicks_per_network");
         }
