@@ -290,3 +290,33 @@ async def test_guest_cart_merge_skips_unknown_items_and_refuses_too_many_of_one_
     assert (await buyer.post("/api/cart/merge", {"items": [{"variant_id": b, "qty": 99}]})).status_code == 422
     again = await buyer.post("/api/cart/merge", {"items": [{"variant_id": a, "qty": 2}]})
     assert again.status_code == 200 and len([line for g in again.json()["groups"] for line in g["lines"]]) == 2
+
+
+async def test_a_cart_holds_50_different_items_and_a_wishlist_200(client, admin, categories):
+    from sqlalchemy import text
+    from app.db import SessionLocal
+    from tests.test_phase2_money import setup
+    from tests.conftest import login_phone
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    b = await login_phone(client, "9620000701", name="Hoarder")
+    uid = b.user["id"]
+    vid = shirt["variants"][0]["id"]
+
+    async def fill(sql: str) -> None:  # filler rows only need counting, so the foreign keys are skipped while they are written
+        async with SessionLocal() as s:
+            await s.execute(text("SET session_replication_role = replica"))
+            await s.execute(text(sql), {"u": uid})
+            await s.commit()
+
+    await fill("INSERT INTO cart_items (id, user_id, variant_id, qty, created_at, updated_at) SELECT gen_random_uuid(), CAST(:u AS uuid), gen_random_uuid(), 1, now(), now() FROM generate_series(1, 50)")
+    assert (await b.post("/api/cart/items", {"variant_id": vid, "qty": 1})).json()["error"]["code"] == "cart_full"
+    async with SessionLocal() as s:
+        await s.execute(text("DELETE FROM cart_items WHERE id = (SELECT id FROM cart_items WHERE user_id = CAST(:u AS uuid) LIMIT 1)"), {"u": uid})
+        await s.commit()
+    assert (await b.post("/api/cart/items", {"variant_id": vid, "qty": 1})).status_code == 200
+    assert (await b.post("/api/cart/items", {"variant_id": vid, "qty": 2})).status_code == 200  # a line already there can still change
+
+    assert (await b.put(f"/api/wishlist/{shirt['id']}")).status_code == 200
+    await fill("INSERT INTO wishlist_items (user_id, product_id, created_at) SELECT CAST(:u AS uuid), gen_random_uuid(), now() FROM generate_series(1, 199)")
+    assert (await b.put(f"/api/wishlist/{shirt['id']}")).status_code == 200
+    assert (await b.put(f"/api/wishlist/{phone['id']}")).json()["error"]["code"] == "wishlist_full"

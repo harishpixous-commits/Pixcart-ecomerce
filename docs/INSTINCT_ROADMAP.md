@@ -579,3 +579,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 206: tests only. The checkout quote tells the buyer why a coupon cannot be used: expired, not started, fully used, minimum spend, already used, first order only. Same words in both stacks, no bug found.
 - Push 207: tests only. Review gates give clear codes: not a buyer (not_purchased), seller's own product (own_product), text too short (review_too_short), reviews switched off (reviews_off), voting or reporting your own review (own_review). Same in both stacks, no bug found.
 - Push 211: tests only. A guest cart merges into the account cart: unknown items are skipped, more than 10 of one item is refused (422), merging again adds no new lines. Same in both stacks (.NET had no test for this route), no bug found.
+- Push 216: cart limit (50 different items, cart_full) and wishlist limit (200, wishlist_full) tested.
