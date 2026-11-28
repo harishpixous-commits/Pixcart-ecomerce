@@ -2516,5 +2516,27 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(0L, await ApiFactory.DbScalarAsync<long>("SELECT COALESCE(SUM(amount), 0) FROM seller_ledger WHERE seller_id = @sellerA AND kind <> 'cod_collected'", new { sellerA }));
     }
 
+    [Fact]
+    public async Task One_unit_in_stock_goes_to_exactly_one_of_six_customers_ordering_at_once()
+    {
+        var (variantId, productId, _) = await ShirtInStock("9400000581", "oversell-shirt");
+        await Refresh(productId);
+        await ApiFactory.DbExecAsync("UPDATE variants SET stock = 1 WHERE id = @variantId", new { variantId });
+        await ApiFactory.DbExecAsync("UPDATE inventory_levels SET quantity = 1 WHERE variant_id = @variantId", new { variantId });
+        var buyers = new List<(Api Who, string Addr)>();
+        for (var i = 0; i < 6; i++)
+        {
+            var b = await LoginPhone($"96200007{i:00}", $"Oversell {i}");
+            var addr = await AddAddress(b, state: "33");
+            Assert.Equal(200, (await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 })).Status);
+            buyers.Add((b, addr));
+        }
+        var results = await Task.WhenAll(buyers.Select(x => x.Who.Post("/api/orders", new { address_id = x.Addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") })));
+        var codes = results.Select(r => r.Status).OrderBy(c => c).ToList();
+        Assert.True(codes.Count(c => c == 201) == 1 && codes.Where(c => c != 201).All(c => c is 400 or 409), string.Join(",", codes));
+        Assert.Equal(0, await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }));
+        Assert.Equal(0, await ApiFactory.DbScalarAsync<int>("SELECT quantity FROM inventory_levels WHERE variant_id = @variantId", new { variantId }));
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
