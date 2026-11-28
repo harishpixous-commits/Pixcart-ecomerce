@@ -2685,5 +2685,46 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(200, (await admin.Put("/api/admin/review-settings", new { feature_reviews = true })).Status);
     }
 
+    private static string Token(Res served) => served.Json["items"]![0]!["href"]!.GetValue<string>().Split("t=")[1];
+
+    [Fact]
+    public async Task A_sponsored_link_is_charged_once_and_only_for_the_visitor_it_was_shown_to()
+    {
+        var admin = await Admin();
+        var (_, productId, _) = await ShirtInStock("9400000641", "ad-click-shirt");
+        await Refresh(productId);
+        var seller = await LoginPhone("9400000641", "Ad Owner");
+        var create = await seller.Post("/api/seller/ads", new { name = "Shirt push", product_ids = new[] { productId }, placements = new[] { "search", "product", "home" }, bid_paise = 500, daily_budget_paise = 100000 });
+        Assert.True(create.Status == 201, create.ToString());
+        var campaignId = create.Json["id"]!.GetValue<string>();
+        var approve = await admin.Post($"/api/admin/ads/{campaignId}/approve");
+        Assert.True(approve.Status == 200 && approve.Json["status"]!.GetValue<string>() == "active", approve.ToString());
+
+        async Task<JsonNode> Mine() => (await seller.Get("/api/seller/ads")).Json["campaigns"]![0]!;
+        Task<Res> Click(Browser b, string token, string? visitor) => b.Get($"/api/ads/click?t={token}", null, visitor is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["Cookie"] = $"pc_vid={visitor}" });
+
+        using var a = Factory.Browser();
+        using var stranger = Factory.Browser();
+        var served = await a.Get("/api/ads/serve?placement=home");
+        Assert.Equal(200, served.Status);
+        var cookie = Assert.Single(served.SetCookies, c => c.StartsWith("pc_vid="));
+        Assert.Contains("httponly", cookie.ToLowerInvariant()); Assert.Contains("path=/api", cookie.ToLowerInvariant());
+        var visitor = a.Cookies["pc_vid"];
+        var token = Token(served);
+
+        Assert.Equal(302, (await Click(a, token, visitor)).Status);          // the visitor it was shown to: charged
+        for (var i = 0; i < 5; i++) Assert.Equal(302, (await Click(a, token, visitor)).Status);   // replayed: free
+        Assert.Equal(302, (await Click(stranger, token, null)).Status);    // never shown to this browser: free
+        var mine = await Mine();
+        Assert.Equal(500, mine["spend_paise"]!.GetValue<long>());
+        Assert.Equal(1, mine["stats"]!["clicks"]!.GetValue<int>());
+        Assert.Equal(6, mine["stats"]!["invalid_clicks"]!.GetValue<int>());
+
+        var forged = await Click(a, token[..^3] + "xyz", visitor);          // not one of our links: opens the home page, free
+        Assert.Equal(302, forged.Status);
+        mine = await Mine();
+        Assert.Equal(500, mine["spend_paise"]!.GetValue<long>());
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
