@@ -2774,5 +2774,24 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(total, await ApiFactory.DbScalarAsync<long>("SELECT COALESCE(SUM(amount_paise), 0) FROM refunds WHERE sub_order_id = @sub2", new { sub2 }));
     }
 
+    [Fact]
+    public async Task A_guest_cart_merges_into_the_account_cart_skipping_unknown_items_and_refusing_too_many_of_one_item()
+    {
+        var (varA, prodA, _) = await ShirtInStock("9400000661", "merge-shirt-a");
+        var (varB, prodB, _) = await ShirtInStock("9400000662", "merge-shirt-b", "29MYSUR1234M1Z");
+        await Refresh(prodA); await Refresh(prodB);
+        var buyer = await LoginPhone("9620000661", "Guest Merger");
+        var r = await buyer.Post("/api/cart/merge", new { items = new object[] { new { variant_id = varA, qty = 2 }, new { variant_id = Guid.NewGuid(), qty = 1 }, new { variant_id = varB, qty = 10 } } });
+        Assert.True(r.Status == 200, r.ToString());
+        var qtys = r.Json["groups"]!.AsArray().SelectMany(g => g!["lines"]!.AsArray()).Select(l => l!["qty"]!.GetValue<int>()).OrderBy(q => q).ToList();
+        Assert.Equal(2, qtys.Count);                 // the unknown item was skipped
+        Assert.Equal(2, qtys[0]);
+        Assert.Equal(10, qtys[1]);
+        Assert.Equal(422, (await buyer.Post("/api/cart/merge", new { items = new object[] { new { variant_id = varB, qty = 99 } } })).Status);   // more than 10 of one item is refused up front
+        var again = await buyer.Post("/api/cart/merge", new { items = new object[] { new { variant_id = varA, qty = 2 } } });
+        Assert.Equal(200, again.Status);
+        Assert.Equal(2, again.Json["groups"]!.AsArray().SelectMany(g => g!["lines"]!.AsArray()).Count());   // merging again adds no new lines
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
