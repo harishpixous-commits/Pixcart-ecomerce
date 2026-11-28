@@ -2793,5 +2793,47 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(2, again.Json["groups"]!.AsArray().SelectMany(g => g!["lines"]!.AsArray()).Count());   // merging again adds no new lines
     }
 
+    [Fact]
+    public async Task Seller_deals_wait_for_approval_run_at_the_deal_price_and_the_price_comes_back_on_cancel()
+    {
+        var admin = await Admin();
+        var (variantId, productId, _) = await ShirtInStock("9400000671", "deal-shirt");
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000671", "Deal Owner");
+        const string page = "/api/catalog/products/deal-shirt";
+        async Task<long> Price() => (await Factory.Browser().Get(page)).Json["variants"]![0]!["price"]!.GetValue<long>();
+        var basePrice = await Price();
+        var now = DateTime.UtcNow;
+        object Deal() => new { variant_id = variantId, kind = "limited", deal_price_paise = basePrice * 85 / 100, starts_at = now.AddMinutes(-1).ToString("o"), ends_at = now.AddDays(3).ToString("o") };
+        var created = await owner.Post("/api/seller/deals", Deal());
+        Assert.True(created.Status is 200 or 201, created.ToString());
+        var rid = created.Json["id"]!.GetValue<string>();
+        Assert.Equal(basePrice, await Price());   // waiting for approval: the price does not move
+        Assert.Equal("reason_required", (await admin.Post($"/api/admin/deals/{rid}/reject", new { reason = "" })).ErrorCode);
+        Assert.Equal("rejected", (await admin.Post($"/api/admin/deals/{rid}/reject", new { reason = "Price looks inflated" })).Json["status"]!.GetValue<string>());
+        Assert.Equal("Price looks inflated", (await owner.Get("/api/seller/deals?status=rejected")).Json["items"]![0]!["note"]!.GetValue<string>());
+        Assert.Equal(1, (await admin.Get("/api/admin/deals?status=all")).Json["total"]!.GetValue<int>());
+        Assert.Equal(0, (await admin.Get("/api/admin/deals")).Json["total"]!.GetValue<int>());
+        try
+        {
+            // without approval a deal starts at once; cancelling restores the price
+            Assert.Equal(200, (await admin.Put("/api/admin/settings", new { deals_need_approval = false })).Status);
+            var d = await owner.Post("/api/seller/deals", Deal());
+            Assert.True(d.Status is 200 or 201, d.ToString());
+            Assert.Equal("active", d.Json["status"]!.GetValue<string>());
+            Assert.Equal(basePrice * 85 / 100, await Price());
+            Assert.Equal(200, (await owner.Post($"/api/seller/deals/{d.Json["id"]!.GetValue<string>()}/cancel")).Status);
+            Assert.Equal(basePrice, await Price());
+            // staff can stop a running deal; switching deals off blocks new ones
+            var d2 = await owner.Post("/api/seller/deals", Deal());
+            Assert.Equal("cancelled", (await admin.Post($"/api/admin/deals/{d2.Json["id"]!.GetValue<string>()}/cancel", new { reason = "Brand complaint about pricing" })).Json["status"]!.GetValue<string>());
+            Assert.Equal(basePrice, await Price());
+            Assert.Equal(200, (await admin.Put("/api/admin/settings", new { feature_deals = false })).Status);
+            Assert.Equal("deals_off", (await owner.Post("/api/seller/deals", Deal())).ErrorCode);
+            Assert.Equal(400, (await admin.Put("/api/admin/settings", new { deal_min_discount_pct = 0 })).Status);
+        }
+        finally { await admin.Put("/api/admin/settings", new { deals_need_approval = true, feature_deals = true }); }
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
