@@ -2561,5 +2561,26 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(200, (await buyer.Post($"/api/orders/{orderId}/cancel", new { reason = "Ordered by mistake" })).Status);
     }
 
+    [Fact]
+    public async Task A_price_change_between_the_quote_and_the_order_is_refused_until_the_buyer_sees_the_new_total()
+    {
+        var (varA, prodA, _) = await ShirtInStock("9400000601", "price-watch-shirt");
+        await Refresh(prodA);
+        var buyer = await LoginPhone("9620000601", "Price Watcher");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = varA, qty = 1 });
+        var shown = (await buyer.Post("/api/checkout/quote", new { address_id = addr, payment_method = "cod" })).Json["summary"]!["grand_total"]!.GetValue<long>();
+        await ApiFactory.DbExecAsync("UPDATE variants SET price_paise = 120000 WHERE id = @varA", new { varA });
+        await Refresh(prodA);
+        var r = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N"), expected_total = shown });
+        Assert.True(r.Status == 409, r.ToString());
+        Assert.Equal("total_changed", r.ErrorCode);
+        var again = (await buyer.Post("/api/checkout/quote", new { address_id = addr, payment_method = "cod" })).Json["summary"]!["grand_total"]!.GetValue<long>();
+        Assert.Equal(120000, again);
+        var ok = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N"), expected_total = again });
+        Assert.True(ok.Status == 201, ok.ToString());
+        Assert.Equal(120000, ok.Json["order"]!["grand_total"]!.GetValue<long>());
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
