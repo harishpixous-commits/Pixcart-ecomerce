@@ -129,3 +129,20 @@ async def test_returning_an_order_with_a_seller_funded_coupon_refunds_what_was_p
     async with SessionLocal() as s:
         total = (await s.execute(select(func.coalesce(func.sum(LedgerEntry.amount), 0)).where(LedgerEntry.seller_id == uuid.UUID(tn.seller_id)))).scalar_one()
     assert total == 0, total
+
+
+async def test_a_seller_suspended_mid_order_cannot_take_new_orders_or_ship_but_the_buyer_can_cancel(client, admin, categories):
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    buyer = await login_phone(client, "9500000330", name="Suspend Buyer")
+    addr = await add_address(buyer, state="33")
+    await buyer.post("/api/cart/items", {"variant_id": shirt["variants"][0]["id"], "qty": 1})
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()})
+    assert r.status_code == 201, r.text
+    order = r.json()["order"]
+    sid = order["sub_orders"][0]["id"]
+    assert (await admin.post(f"/api/admin/sellers/{tn.seller_id}/suspend", {"reason": "Fake products reported"})).status_code == 200
+    await buyer.post("/api/cart/items", {"variant_id": shirt["variants"][0]["id"], "qty": 1})
+    r2 = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()})
+    assert r2.status_code == 400 and r2.json()["error"]["code"] == "cart_empty", r2.text
+    assert (await tn.post(f"/api/seller/orders/{sid}/confirm")).status_code == 403
+    assert (await buyer.post(f"/api/orders/{order['id']}/cancel", {"reason": "Ordered by mistake"})).status_code == 200

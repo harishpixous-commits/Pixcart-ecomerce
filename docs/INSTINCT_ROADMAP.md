@@ -573,3 +573,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 199: tests only. A paid two-seller order with a coupon, one part cancelled and the other delivered and returned: refunds add up to exactly what was paid and the seller's ledger nets to zero. Held in both stacks, no bug found.
 - Push 200: tests only. An order with a seller-funded coupon, delivered and returned in full: the refund is what the buyer paid and the seller's ledger nets to zero. Held in both stacks, no bug found.
 - Push 201: tests only. An empty shop and a brand-new account: every read route answers without a server error. Sweep tests in both stacks, no bug found.
+- Push 203: tests only. A seller suspended after a customer ordered: new orders for that seller are refused (cart empties), the seller cannot confirm the open order, the customer can still cancel it. Same in both stacks, no bug found.
