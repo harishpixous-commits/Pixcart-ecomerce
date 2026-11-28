@@ -551,3 +551,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 214 (.NET only): seller ad campaign controls tested (validation codes, keyword cleanup, approval, pause/resume, other seller 404, report, reject reason, ads_off).
 - Push 215 (.NET only): delivery partner registration tested (checklist, ID rules, documents, bank/UPI, submit lock, registration_closed).
 - Push 216: cart limit (50 different items, cart_full) and wishlist limit (200, wishlist_full) tested.
+- Push 217 (.NET only): partner pipeline tested: register, approve, go online, location, staff offer, decline, accept, store pickup with the seller's code, shopper tracking.

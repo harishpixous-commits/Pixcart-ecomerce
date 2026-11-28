@@ -2926,5 +2926,87 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal("wishlist_full", (await b.Put($"/api/wishlist/{otherProductId}")).ErrorCode);
     }
 
+    private async Task<(Api Rider, string PartnerId)> ReadyPartnerAsync(Api admin, string phone, string name, string zoneId, double lat, double lng)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(400, 400); bitmap.Erase(SkiaSharp.SKColors.Red); using var image = SkiaSharp.SKImage.FromBitmap(bitmap); using var encoded = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        var pdf = System.Text.Encoding.ASCII.GetBytes("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+        var rider = await LoginPhone(phone, name);
+        var reg = await rider.Post("/api/delivery/register", new { name, city = "Chennai", address = "12 Gandhi Road", vehicle_type = "bike", vehicle_no = "tn 38 ab 1234", license_no = "TN38 20190012345", id_proof_type = "aadhaar", id_proof_no = "234567890123", zone_id = zoneId });
+        Assert.True(reg.Status == 201, reg.ToString());
+        foreach (var (kind, bytes, file, type) in new[] { ("photo", encoded.ToArray(), "me.png", "image/png"), ("license", pdf, "dl.pdf", "application/pdf"), ("id_proof", pdf, "id.pdf", "application/pdf") })
+        {
+            var form = new MultipartFormDataContent(); var part = new ByteArrayContent(bytes); part.Headers.ContentType = new(type); form.Add(part, "file", file);
+            Assert.Equal(200, (await rider.B.SendAsync(HttpMethod.Post, $"/api/delivery/me/docs/{kind}", form, rider.Token)).Status);
+        }
+        Assert.Equal(200, (await rider.Put("/api/delivery/me/bank", new { holder = name, account_number = "123456789012", confirm_account_number = "123456789012", ifsc = "SBIN0001234" })).Status);
+        Assert.Equal("submitted", (await rider.Post("/api/delivery/me/submit")).Json["kyc_status"]!.GetValue<string>());
+        var pid = (await rider.Get("/api/delivery/me")).Json["id"]!.GetValue<string>();
+        Assert.Equal(200, (await admin.Post($"/api/admin/delivery/partners/{pid}/kyc", new { action = "approve", zone_id = zoneId })).Status);
+        Assert.Equal(200, (await rider.Post("/api/delivery/me/online", new { online = true })).Status);
+        Assert.True((await rider.Post("/api/delivery/me/location", new { lat, lng })).Json["ok"]!.GetValue<bool>());
+        return (rider, pid);
+    }
+
+    [Fact]
+    public async Task Staff_offer_a_package_to_a_partner_who_can_decline_then_accept_and_pick_it_up_with_the_sellers_code()
+    {
+        var admin = await Admin();
+        var zoneId = Guid.NewGuid().ToString();
+        await ApiFactory.DbExecAsync("INSERT INTO delivery_zones (id, name, city, pincodes, is_active) VALUES (@zoneId, 'Chennai Central', 'Chennai', '[\"600001\",\"600028\",\"600040\"]', 1)", new { zoneId });
+        Assert.Equal(200, (await admin.Put("/api/admin/delivery/settings", new { auto_assign = false, fleet_mode = "zones" })).Status);
+        var (variantId, productId, sellerId) = await ShirtInStock("9400000711", "fleet-shirt");
+        await ApiFactory.DbExecAsync("UPDATE warehouses SET city = 'Chennai', pincode = '600001' WHERE seller_id = @sellerId", new { sellerId });   // the store is inside the fleet zone
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000711", "Fleet Owner");
+        var (rider, pid) = await ReadyPartnerAsync(admin, "9600000701", "Kumar Rider", zoneId, 13.0830, 80.2710);
+        var buyer = await LoginPhone("9600000702", "Fleet Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var placed = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(placed.Status == 201, placed.ToString());
+        var subId = placed.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+        var orderId = placed.Json["order"]!["id"]!.GetValue<string>();
+
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{subId}/confirm")).Status);
+        var view = (await owner.Get($"/api/seller/orders/{subId}")).Json;
+        Assert.True(view["fleet"]!["eligible"]!.GetValue<bool>());
+        Assert.False(view["fleet"]!["choice"]!.GetValue<bool>());
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{subId}/pack")).Status);
+        Assert.Equal("fleet_order", (await owner.Post($"/api/seller/orders/{subId}/ship", new { courier_name = "DTDC", tracking_number = "AWB99999" })).ErrorCode);
+        var ready = await owner.Post($"/api/seller/orders/{subId}/ready-for-pickup");
+        Assert.True(ready.Status == 200, ready.ToString());
+        var code = ready.Json["fleet"]!["pickup_code"]!.GetValue<string>();
+        Assert.Equal(4, code.Length);
+        Assert.Equal("waiting", ready.Json["fleet"]!["step"]!["status"]!.GetValue<string>());
+
+        var queue = (await admin.Get("/api/admin/delivery/queue")).Json;
+        Assert.Equal(1, queue["counts"]!["waiting"]!.GetValue<int>());
+        var cands = (await admin.Get($"/api/admin/delivery/packages/{subId}/candidates")).Json;
+        Assert.True(cands[0]!["ok"]!.GetValue<bool>());
+        Assert.Equal(200, (await admin.Post("/api/admin/delivery/assign", new { sub_order_id = subId, partner_id = pid })).Status);
+        var offer = (await rider.Get("/api/delivery/feed")).Json["offers"]![0]!;
+        Assert.InRange(offer["seconds_left"]!.GetValue<int>(), 1, 30);
+        Assert.Equal("", offer["drop"]!["name"]!.GetValue<string>());     // the customer's details stay hidden until accepted
+        Assert.True((await rider.Post($"/api/delivery/offers/{offer["id"]!.GetValue<string>()}/reject", new { reason = "vehicle", note = "Puncture" })).Json["ok"]!.GetValue<bool>());
+        Assert.Equal(1, (await admin.Get("/api/admin/delivery/queue")).Json["counts"]!["waiting"]!.GetValue<int>());
+
+        var again = await admin.Post("/api/admin/delivery/assign", new { sub_order_id = subId, partner_id = pid });
+        var tripId = again.Json["id"]!.GetValue<string>();
+        var accepted = await rider.Post($"/api/delivery/offers/{tripId}/accept");
+        Assert.Equal("accepted", accepted.Json["status"]!.GetValue<string>());
+        Assert.False(string.IsNullOrEmpty(accepted.Json["drop"]!["name"]!.GetValue<string>()));
+        Assert.Equal("Kumar Rider", (await owner.Get($"/api/seller/orders/{subId}")).Json["fleet"]!["partner"]!["name"]!.GetValue<string>());
+
+        var trip = $"/api/delivery/trips/{tripId}";
+        Assert.Equal("invalid_step", (await rider.Post($"{trip}/status", new { to = "on_the_way" })).ErrorCode);
+        Assert.Equal(200, (await rider.Post($"{trip}/status", new { to = "at_store", lat = 13.0827, lng = 80.2707 })).Status);
+        Assert.Equal("wrong_code", (await rider.Post($"{trip}/status", new { to = "picked", code = code == "0000" ? "1111" : "0000" })).ErrorCode);
+        Assert.Equal("picked", (await rider.Post($"{trip}/status", new { to = "picked", code, lat = 13.0827, lng = 80.2707 })).Json["status"]!.GetValue<string>());
+        var seen = (await buyer.Get($"/api/orders/{orderId}")).Json;
+        Assert.Equal("shipped", seen["sub_orders"]![0]!["status"]!.GetValue<string>());
+        Assert.Equal("Kumar Rider", seen["fleet"]![subId]!["partner"]!["name"]!.GetValue<string>());
+        Assert.Equal(4, seen["fleet"]![subId]!["otp"]!.GetValue<string>().Length);
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
