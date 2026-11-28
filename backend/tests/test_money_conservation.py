@@ -7,7 +7,7 @@ import uuid
 from sqlalchemy import func, select
 
 from app.db import SessionLocal
-from app.models import LedgerEntry
+from app.models import LedgerEntry, Variant
 from tests.conftest import add_address, login_phone
 from tests.test_phase2_money import key, setup, ship_and_deliver
 
@@ -166,3 +166,39 @@ async def test_a_price_change_between_the_quote_and_the_order_is_refused_until_t
     assert again == 120000
     r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key(), "expected_total": again})
     assert r.status_code == 201 and r.json()["order"]["grand_total"] == 120000, r.text
+
+
+async def test_checkout_refuses_cod_over_the_limit_cod_switched_off_too_many_units_and_sold_out_items(client, admin, categories):
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    vid = shirt["variants"][0]["id"]
+    buyer = await login_phone(client, "9500000332", name="Refusal Buyer")
+    addr = await add_address(buyer, state="33")
+
+    async def order():
+        return await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()})
+
+    assert (await buyer.post("/api/cart/items", {"variant_id": vid, "qty": 1})).status_code == 200
+    try:
+        assert (await admin.put("/api/admin/settings", {"cod_max_order_paise": 50000})).status_code == 200
+        r = await order()
+        assert r.status_code == 400 and r.json()["error"]["code"] == "cod_limit", r.text
+        assert (await admin.put("/api/admin/settings", {"cod_max_order_paise": 5000000, "cod_enabled": False})).status_code == 200
+        r = await order()
+        assert r.status_code == 400 and r.json()["error"]["code"] == "cod_unavailable", r.text
+        assert (await admin.put("/api/admin/settings", {"cod_enabled": True, "max_qty_per_item": 1})).status_code == 200
+        async with SessionLocal() as s:
+            from sqlalchemy import update
+            from app.models import CartItem
+            await s.execute(update(CartItem).where(CartItem.variant_id == uuid.UUID(vid)).values(qty=2))
+            await s.commit()
+        r = await order()
+        assert r.status_code == 409 and r.json()["error"]["code"] == "cart_changed" and "at most 1" in r.text, r.text
+    finally:
+        await admin.put("/api/admin/settings", {"cod_max_order_paise": 5000000, "cod_enabled": True, "max_qty_per_item": 10})
+    async with SessionLocal() as s:
+        from sqlalchemy import update
+        await s.execute(update(Variant).where(Variant.id == uuid.UUID(vid)).values(stock=0))
+        await s.commit()
+    other = await login_phone(client, "9500000333", name="Late Buyer")
+    r = await other.post("/api/cart/items", {"variant_id": vid, "qty": 1})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "out_of_stock", r.text
