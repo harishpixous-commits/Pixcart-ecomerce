@@ -656,7 +656,7 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         _ = productId;
     }
 
-    [Fact(Skip = "KNOWN BUG, fix in progress: the seller's ship tap and a customer cancel at the same moment can deadlock (package lock then order lock vs order lock then package lock) and answer 500. Locking the order inside SubForUpdateAsync first broke other flows; needs a per-flow fix.")]
+    [Fact]
     public async Task Seller_ship_and_cancel_and_admin_cancel_and_customer_cancel_at_once_give_no_server_error()
     {
         var admin = await Admin();

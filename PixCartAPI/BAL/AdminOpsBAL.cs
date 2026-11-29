@@ -31,6 +31,7 @@ public class AdminOpsBAL(
     {
         await access.RequireAsync(admin, "orders");
         await using var uow = await db.BeginAsync();
+        if (await ordersDal.GetSubAsync(subId) is { } plain) await ordersDal.OrderForUpdateAsync(plain.OrderId, uow);   // the order first, then its package
         var s = await ordersDal.SubForUpdateAsync(subId, uow) ?? throw new NotFoundException("Sub-order");
         var refund = await ordersBal.CancelSubOrderAsync(s, "admin", reason, uow);
         await AuditAsync(uow, admin, "suborder.admin_cancel", "sub_order", s.Id.ToString(), reason);
@@ -45,6 +46,7 @@ public class AdminOpsBAL(
     {
         await access.RequireAsync(admin, "orders");
         await using var uow = await db.BeginAsync();
+        if (await ordersDal.GetSubAsync(subId) is { } plain) await ordersDal.OrderForUpdateAsync(plain.OrderId, uow);   // the order first, then its package
         var s = await ordersDal.SubForUpdateAsync(subId, uow) ?? throw new NotFoundException("Sub-order");
         // Reference: admin_deliver — when our delivery partner has the package, close the trip too (fee, tip,
         // cash counted as with the partner); otherwise a plain status change.

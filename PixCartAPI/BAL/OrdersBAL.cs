@@ -1430,6 +1430,8 @@ public class OrdersBAL(
     /// <summary>One package, owned by the seller and never the unpaid kind (reference: _own_sub).</summary>
     private async Task<(SubOrderModel Sub, OrderModel Order)> OwnSubAsync(Guid sellerId, Guid subId, IUnitOfWork? uow)
     {
+        // with a transaction: the order row is locked before the package (the customer's cancel and the payment take them in that order)
+        if (uow is not null && await orders.GetSubAsync(subId) is { } plain) await orders.OrderForUpdateAsync(plain.OrderId, uow);
         var s = uow is not null ? await orders.SubForUpdateAsync(subId, uow) : await orders.GetSubAsync(subId);
         if (s is null || s.SellerId != sellerId || s.Status == "pending_payment") throw new NotFoundException("Order");
         var o = await orders.GetOrderAsync(s.OrderId) ?? throw new NotFoundException("Order");
