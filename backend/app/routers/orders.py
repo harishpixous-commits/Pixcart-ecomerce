@@ -253,6 +253,14 @@ async def rate_limit_misses(session, user_id) -> None:
         raise TooManyRequests("Too many wrong coupon codes. Please try again in a while.")
 
 
+@router.get("/api/checkout/pickup-options")
+async def pickup_options(user: CurrentUser, session: SessionDep) -> dict:
+    """Which packages in the cart can be collected from the seller's warehouse (empty while store pickup is off)."""
+    from app.services import pickup
+
+    return await pickup.options(session, user.id)
+
+
 @router.post("/api/checkout/quote")
 async def quote(body: QuoteIn, user: CurrentUser, session: SessionDep) -> dict:
     address = await get_owned_address(session, user.id, body.address_id)
