@@ -60,6 +60,7 @@ async def test_lists_stay_fast_with_thousands_of_products_and_orders(client, adm
     seller = tn
     paths = [
         (None, "/api/catalog/products"), (None, "/api/catalog/products?q=shirt"), (None, "/api/catalog/products?q=silk+festive&sort=price_asc&page=30"),
+        (None, "/api/catalog/suggest?q=shi"), (None, "/api/catalog/suggest?q=silk"), (None, "/api/catalog/home"), (None, "/api/catalog/deals"), (None, "/api/catalog/top"), (None, "/api/catalog/categories"), (None, "/api/catalog/products?category=fashion"), (None, "/api/catalog/products?in_stock=true&min_rating=3&sort=popular"),
         (admin, "/api/admin/products"), (admin, "/api/admin/products?q=shirt"), (admin, "/api/admin/orders"), (admin, "/api/admin/orders?page=50"),
         (admin, "/api/admin/returns"), (admin, "/api/admin/refunds"), (admin, "/api/admin/payouts"),
         (seller, "/api/seller/products"), (seller, "/api/seller/orders"), (seller, "/api/seller/orders?page=20"), (seller, "/api/seller/returns"), (seller, "/api/seller/payouts"),
