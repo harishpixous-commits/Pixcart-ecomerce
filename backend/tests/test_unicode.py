@@ -126,3 +126,17 @@ async def test_the_same_action_many_times_at_once_is_never_a_server_error(client
         from sqlalchemy import func, select
         from app.models import Address
         assert (await s.execute(select(func.count()).select_from(Address).where(Address.is_default.is_(True)))).scalar_one() == 1
+
+
+async def test_address_fields_at_their_exact_maximum_are_saved_and_one_over_is_refused(client, categories):
+    u = await login_phone(client, "9880000802", name="Max Length")
+    e = "😀"
+    ok = {"full_name": e * 120, "phone": "9876500000", "line1": e * 200, "line2": e * 200, "landmark": e * 120, "city": e * 80,
+          "state_code": "33", "pincode": "600028", "label": e * 40, "instructions": e * 300}
+    r = await u.post("/api/addresses", ok)
+    assert r.status_code == 201, r.text
+    assert r.json()["line1"] == e * 200 and r.json()["city"] == e * 80
+    for field, n in (("full_name", 121), ("line1", 201), ("line2", 201), ("landmark", 121), ("city", 81), ("label", 41), ("instructions", 301)):
+        bad = dict(ok, **{field: "a" * n})
+        x = await u.post("/api/addresses", bad)
+        assert x.status_code == 422, (field, x.status_code, x.text[:200])
