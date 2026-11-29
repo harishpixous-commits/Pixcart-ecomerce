@@ -1037,4 +1037,16 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(1, res.Count(x => x.Status == 201));
         Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM admin_roles WHERE LOWER(name) = 'night desk'"));
     }
+
+    [Fact]
+    public async Task Renaming_two_roles_to_the_same_name_at_once_keeps_names_unique()
+    {
+        var admin = await Admin();
+        var a = (await admin.Post("/api/admin/roles", new { name = "Early desk", permissions = new[] { "orders" } })).Json["code"]!.GetValue<string>();
+        var b = (await admin.Post("/api/admin/roles", new { name = "Late desk", permissions = new[] { "orders" } })).Json["code"]!.GetValue<string>();
+        var res = await Task.WhenAll(new[] { a, b }.Select(c => admin.Put($"/api/admin/roles/{c}", new { name = "Shared desk", permissions = new[] { "orders" } })));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, res.Count(x => x.Status == 200));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM admin_roles WHERE name = 'Shared desk'"));
+    }
 }
