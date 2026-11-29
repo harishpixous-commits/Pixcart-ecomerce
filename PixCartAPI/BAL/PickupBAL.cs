@@ -44,6 +44,16 @@ public class PickupBAL(ICartBAL cart, IGrowthBAL growth, IMySqlDapperHelper db) 
         return new JsonObject { ["enabled"] = true, ["packages"] = packages };
     }
 
+    public async Task<JsonObject> PointAsync(Guid? warehouseId)
+    {
+        var wh = warehouseId is null ? null : (await db.QueryAsync<WarehouseModel>("SELECT * FROM warehouses WHERE id = @warehouseId", new { warehouseId })).FirstOrDefault();
+        return new JsonObject
+        {
+            ["name"] = wh?.Name ?? "", ["line1"] = wh?.Line1 ?? "", ["line2"] = wh?.Line2 ?? "", ["city"] = wh?.City ?? "",
+            ["pincode"] = wh?.Pincode ?? "", ["hours"] = wh?.PickupHours ?? "", ["contact_phone"] = wh?.ContactPhone ?? "",
+        };
+    }
+
     public async Task<Dictionary<Guid, WarehouseModel>> ChosenPointsAsync(IReadOnlyList<CartBAL.CartLine> lines, IReadOnlyDictionary<string, string>? pickup)
     {
         var outp = new Dictionary<Guid, WarehouseModel>();

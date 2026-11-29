@@ -218,6 +218,7 @@ public partial class DeliveryFleetBAL(
             ["eligible"] = false, ["choice"] = false, ["zone_id"] = null, ["in_zones"] = false,
             ["mode"] = cfg.Str("fleet_mode"),
         };
+        if (sub.IsPickup) return Off(); // the customer collects it: no courier, no delivery partner
         if (!cfg.Bool("enabled") || cfg.Str("fleet_mode") == "off") return Off();
         var place = await PickupPlaceAsync(sub);
         var pz = await ZoneForPinAsync(place["pincode"]!.GetValue<string>());
@@ -251,6 +252,8 @@ public partial class DeliveryFleetBAL(
     {
         await using var uow = await db.BeginAsync();
         var (sub, order) = await OwnSubAsync(seller.Id, subOrderId, uow);
+        if (sub.IsPickup)
+            throw new AppException("The customer collects this order from the store; use Ready for pickup on the order", "pickup_order");
         if (sub.Status == "confirmed")
             await ordersBal.TransitionAsync(sub, "packed", "seller", "Packed and ready for pickup", uow);
         if (sub.Status != "packed")
@@ -320,6 +323,8 @@ public partial class DeliveryFleetBAL(
     {
         if (dst is not ("shipped" or "delivered")) return;
         var (sub, order) = await OwnSubAsync(seller.Id, subOrderId, null);
+        if (sub.IsPickup)
+            throw new AppException("The customer collects this order from your pickup point. Mark it Ready for pickup, then hand it over with their code.", "pickup_order");
         if (sub.ShippingProvider == "fleet")
             throw new AppException("Our delivery partner picks up and delivers this order; the steps update by themselves", "fleet_order");
         if (dst == "shipped")

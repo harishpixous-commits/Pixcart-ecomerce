@@ -1901,6 +1901,11 @@
 },
 {
 "method": "POST",
+"path": "/api/seller/orders/{sub_id}/handover",
+"guard": "approved_seller"
+},
+{
+"method": "POST",
 "path": "/api/seller/orders/{sub_id}/reject",
 "guard": "seller"
 },

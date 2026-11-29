@@ -107,6 +107,12 @@ public interface IOrdersBAL
     Task<JsonObject> SellerActAsync(UserModel user, SellerModel seller, Guid subId, string dst, string note = "",
         string? courierName = null, string? trackingNumber = null, string? trackingUrl = null);
 
+    /// <summary>Store pickup: the package waits at the pickup point; makes the handover code and tells the customer. Null when the package is not a pickup package.</summary>
+    Task<JsonObject?> SellerPickupReadyAsync(UserModel user, SellerModel seller, Guid subId);
+
+    /// <summary>Store pickup: the customer gives the code at the counter and the package is delivered.</summary>
+    Task<JsonObject> SellerHandoverAsync(UserModel user, SellerModel seller, Guid subId, string code);
+
     Task<int> ExpireUnpaidOrdersAsync();
     Task<IReadOnlyList<Guid>> PendingRefundIdsAsync();
     Task<int> CancelUnconfirmedAsync();

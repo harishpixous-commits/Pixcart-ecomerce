@@ -40,6 +40,7 @@ public partial class CatalogNotifyBAL(CatalogSupportDAL support, CatalogDAL cata
         ["delivery_new_offer"] = ("New delivery request", "Pick up from {{store}} ({{pickup_area}}) and deliver to {{drop_area}}. {{fee}}{{cod}}. Accept within {{seconds}} seconds."),
         ["delivery_assigned"] = ("Delivery assigned to you", "{{order_number}}: pick up from {{store}} ({{pickup_area}}) and deliver to {{drop_area}}."),
         ["delivery_trip_cancelled"] = ("Delivery cancelled: {{order_number}}", "{{message}}"),
+        ["pickup_ready"] = ("Ready to collect: {{order_number}}", "Your order is ready at {{place}} ({{hours}}). Show code {{code}} at the counter. Share it only when you collect."),
         ["delivery_partner_assigned"] = ("Delivery partner assigned", "{{partner}} will deliver {{item}}. You can track the delivery on your order page."),
         ["seller_pickup_assigned"] = ("Pickup assigned: {{order_number}}", "{{partner}} ({{vehicle}}) will pick up {{order_number}}. Give the package against pickup code {{code}}."),
         ["delivery_out_for_delivery"] = ("Out for delivery", "{{item}} is on the way with {{partner}}. Share OTP {{otp}} only when you receive the package."),

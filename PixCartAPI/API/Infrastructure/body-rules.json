@@ -2507,6 +2507,25 @@
 "title": "ShipIn"
 }
 },
+"POST /api/seller/orders/{}/handover": {
+"required": true,
+"schema": {
+"properties": {
+"code": {
+"type": "string",
+"maxLength": 6,
+"minLength": 6,
+"pattern": "^\\d{6}$",
+"title": "Code"
+}
+},
+"type": "object",
+"required": [
+"code"
+],
+"title": "HandoverIn"
+}
+},
 "POST /api/seller/orders/{}/reject": {
 "required": true,
 "schema": {

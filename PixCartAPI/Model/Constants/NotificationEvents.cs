@@ -193,6 +193,10 @@ public static class NotificationEvents
             {
                 ["inapp"] = ("Delivery cancelled: {{order_number}}", "{{message}}"),
             },
+            ["pickup_ready"] = new Dictionary<string, (string Subject, string Body)>
+            {
+                ["inapp"] = ("Ready to collect: {{order_number}}", "Your order is ready at {{place}} ({{hours}}). Show code {{code}} at the counter. Share it only when you collect."),
+            },
             ["delivery_partner_assigned"] = new Dictionary<string, (string Subject, string Body)>
             {
                 ["inapp"] = ("Delivery partner assigned", "{{partner}} will deliver {{item}}. You can track the delivery on your order page."),

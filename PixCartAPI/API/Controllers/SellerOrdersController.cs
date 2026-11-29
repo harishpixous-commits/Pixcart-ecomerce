@@ -45,7 +45,25 @@ public class SellerOrdersController(IOrdersBAL orders, IDeliveryFleetBAL fleet, 
     public async Task<JsonObject> ReadyForPickup(Guid subId)
     {
         var user = await current.RequireAsync();
-        return await fleet.ReadyForPickupAsync(user, await orders.RequireSellerAsync(user, approved: true), subId);
+        var seller = await orders.RequireSellerAsync(user, approved: true);
+        var pickup = await orders.SellerPickupReadyAsync(user, seller, subId); // a store-pickup package waits at the counter
+        if (pickup is not null)
+        {
+            pickup["fleet"] = await fleet.FleetInfoAsync(seller, subId);
+            return pickup;
+        }
+        return await fleet.ReadyForPickupAsync(user, seller, subId);
+    }
+
+    /// <summary>Store pickup: the customer gives the handover code and the package is delivered (reference: POST /api/seller/orders/{sub_id}/handover).</summary>
+    [HttpPost("orders/{subId}/handover")]
+    public async Task<JsonObject> Handover(Guid subId, HandoverIn body)
+    {
+        var user = await current.RequireAsync();
+        var seller = await orders.RequireSellerAsync(user, approved: true);
+        var data = await orders.SellerHandoverAsync(user, seller, subId, body.Code);
+        data["fleet"] = await fleet.FleetInfoAsync(seller, subId);
+        return data;
     }
 
     /// <summary>Take the order back from the fleet before pickup (reference: POST /api/seller/orders/{sub_id}/use-courier).</summary>
@@ -129,6 +147,9 @@ public class SellerOrdersController(IOrdersBAL orders, IDeliveryFleetBAL fleet, 
         [param: Required, RegularExpression("^(out_of_stock|cannot_ship_to_pincode|pricing_error|other)$")] string Reason = "",
         [param: StringLength(200)] string Note = "",
         [param: MaxLength(100)] List<Guid>? OutOfStockItems = null);
+
+    public sealed record HandoverIn(
+        [param: Required, RegularExpression(@"^\d{6}$")] string Code = "");
 
     public sealed record RtoIn(
         [param: StringLength(200)] string Note = "");

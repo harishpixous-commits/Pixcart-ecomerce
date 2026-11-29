@@ -603,6 +603,8 @@ public class OrdersBAL(
                 ["cancel_reason"] = s.CancelReason,
                 ["cancelled_by"] = s.CancelledBy,
                 ["can_cancel"] = canCancelAt.Contains(s.Status),
+                ["is_pickup"] = s.IsPickup,
+                ["pickup"] = s.IsPickup ? await PickupViewAsync(s, forAdmin) : null,
                 ["refund_if_cancelled"] = prepaid && canCancelAt.Contains(s.Status)
                     ? RefundOnCancel(s, o, live - 1, feesBack)
                     : 0,
@@ -1379,6 +1381,8 @@ public class OrdersBAL(
             ["invoice_number"] = s.InvoiceNumber,
             ["label_url"] = s.LabelUrl,
             ["expected_delivery_at"] = s.ExpectedDeliveryAt?.ToString("o"),
+            ["is_pickup"] = s.IsPickup, // the customer collects it at the pickup point (no courier, no delivery partner)
+            ["pickup_ready_at"] = s.IsPickup ? s.ReadyForPickupAt?.ToString("o") : null,
         };
         if (full)
         {
@@ -1731,6 +1735,66 @@ public class OrdersBAL(
         await uow.CommitAsync();
         if (refund is not null) refundQueue.Enqueue([refund.Id]);
         return data;
+    }
+
+    private async Task<JsonObject> PickupViewAsync(SubOrderModel s, bool forAdmin)
+    {
+        var p = await pickupPoints.PointAsync(s.WarehouseId);
+        p["ready_at"] = s.ReadyForPickupAt?.ToString("o");
+        // the code is shown only to the customer, while the package waits at the counter
+        p["code"] = !forAdmin && s.Status == "packed" && s.ReadyForPickupAt is not null ? s.DeliveryOtp : "";
+        return p;
+    }
+
+    public async Task<JsonObject?> SellerPickupReadyAsync(UserModel user, SellerModel seller, Guid subId)
+    {
+        await using var uow = await db.BeginAsync();
+        var (s, o) = await OwnSubAsync(seller.Id, subId, uow);
+        if (!s.IsPickup) return null;
+        if (s.Status == "confirmed") await TransitionAsync(s, "packed", "seller", "Packed and ready for pickup", uow);
+        if (s.Status != "packed")
+            throw new AppException("Confirm and pack the order before marking it ready for pickup", "invalid_status");
+        if (s.ReadyForPickupAt is not null)
+            throw new AppException("This order is already marked ready for pickup", "already_ready");
+        s.ReadyForPickupAt = DateTimeFunctions.UtcNow();
+        s.DeliveryOtp = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture); // the customer's handover code
+        await orders.UpdateSubFleetAsync(s, uow);
+        var where = await pickupPoints.PointAsync(s.WarehouseId);
+        string W(string k) => where[k]!.GetValue<string>();
+        await notify.NotifyUserAsync(o.UserId, "pickup_ready", new Dictionary<string, string>
+        {
+            ["order_number"] = o.Number, ["code"] = s.DeliveryOtp,
+            ["place"] = string.Join(", ", new[] { W("name"), W("line1"), W("city") }.Where(x => x.Length > 0)),
+            ["hours"] = W("hours").Length > 0 ? W("hours") : "store hours",
+        }, $"/orders/{o.Id}");
+        await audit.InsertAsync(new AuditLogModel
+        {
+            Id = Guid.NewGuid(), ActorUserId = user.Id, Action = "suborder.ready_for_pickup",
+            EntityType = "sub_order", EntityId = s.Id.ToString(), Detail = "", CreatedAt = DateTimeFunctions.UtcNow(),
+        }, uow.Transaction);
+        await uow.CommitAsync();
+        return SellerSubJson(s, o, await orders.ItemsAsync([s.Id]), full: true);
+    }
+
+    public async Task<JsonObject> SellerHandoverAsync(UserModel user, SellerModel seller, Guid subId, string code)
+    {
+        await using var uow = await db.BeginAsync();
+        var (s, o) = await OwnSubAsync(seller.Id, subId, uow);
+        if (!s.IsPickup) throw new AppException("This order is not a store pickup", "not_pickup");
+        if (s.Status != "packed" || s.ReadyForPickupAt is null)
+            throw new AppException("Mark the order ready for pickup first", "not_ready");
+        if (code.Trim().Length == 0 || !CryptographicOperations.FixedTimeEquals(
+                System.Text.Encoding.UTF8.GetBytes(code.Trim()), System.Text.Encoding.UTF8.GetBytes(s.DeliveryOtp)))
+            throw new AppException("That code does not match. Ask the customer for the code on their order page.", "wrong_code");
+        await TransitionAsync(s, "shipped", "seller", "Handed over at the pickup point", uow, announce: false);
+        await TransitionAsync(s, "delivered", "seller", "Collected by the customer with the handover code", uow);
+        await audit.InsertAsync(new AuditLogModel
+        {
+            Id = Guid.NewGuid(), ActorUserId = user.Id, Action = "suborder.handover",
+            EntityType = "sub_order", EntityId = s.Id.ToString(), Detail = "", CreatedAt = DateTimeFunctions.UtcNow(),
+        }, uow.Transaction);
+        await uow.CommitAsync();
+        return SellerSubJson(s, o, await orders.ItemsAsync([s.Id]), full: true);
     }
 
     /// <summary>confirm / pack / ship / deliver (reference: _act). Ship first records the courier on the package.</summary>
