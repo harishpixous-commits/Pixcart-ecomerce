@@ -572,3 +572,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 238: .NET address default (two defaults after parallel saves) and push token (500 when registered at once) races fixed; referral double apply now answers already_used. 479 passed, single full run.
 - Push 241: .NET creating the same coupon twice at once (double click) gave a 500; any duplicate-key collision now answers 409 'already done'. A payment and a cancel at the same moment could deadlock into a 500; cancel now locks the order first. 484 passed, single full run.
 - Push 242: storefront text search with thousands of matching products took 92 s on the .NET side (the match list was re-read for every product); it now drives the join and answers in about 0.13 s. Volume test added for both stacks (Python was already fast).
+- Push 243 (.NET): test only, expiry job by three workers plus a cancel gives stock back once (already safe).

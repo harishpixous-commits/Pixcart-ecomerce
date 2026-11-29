@@ -628,4 +628,31 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         }
         Assert.True(slow.Count == 0, string.Join("; ", slow));
     }
+
+    [Fact]
+    public async Task Expiry_job_run_by_several_workers_and_a_cancel_gives_stock_back_once()
+    {
+        await Admin();
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000395", "expire-shirt");
+        var buyer = await LoginPhone("9620000395", "Expire Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        var before = await ApiFactory.DbScalarAsync<long>("SELECT stock FROM variants WHERE id = @variantId", new { variantId });
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 2 });
+        var o = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(o.Status == 201, o.ToString());
+        var oid = Guid.Parse(o.Json["order"]!["id"]!.GetValue<string>());
+        Assert.Equal(before - 2, await ApiFactory.DbScalarAsync<long>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }));
+        await ApiFactory.DbExecAsync("UPDATE orders SET status = 'pending_payment', payment_method = 'online', payment_status = 'pending', payment_expires_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 MINUTE) WHERE id = @oid", new { oid });
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET status = 'pending_payment' WHERE order_id = @oid", new { oid });
+        async Task<int> Expire()
+        {
+            await using var scope = Factory.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<BAL.Interface.IOrdersBAL>().ExpireUnpaidOrdersAsync();
+        }
+        var all = await Task.WhenAll(Expire().ContinueWith(t => t.Exception?.Message ?? "ok"), Expire().ContinueWith(t => t.Exception?.Message ?? "ok"), Expire().ContinueWith(t => t.Exception?.Message ?? "ok"),
+            buyer.Post($"/api/orders/{oid}/cancel", new { reason = "Changed my mind" }).ContinueWith(t => t.Result.Status >= 500 ? t.Result.ToString() : "ok"));
+        Assert.All(all, x => Assert.Equal("ok", x));
+        Assert.Equal(before, await ApiFactory.DbScalarAsync<long>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }));
+        _ = productId;
+    }
 }
