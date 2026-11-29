@@ -685,4 +685,18 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(status == "cancelled" ? stock0 : stock0 - 1, stock);
         _ = productId;
     }
+
+    [Fact]
+    public async Task Redeeming_points_five_times_at_once_never_spends_more_than_the_balance()
+    {
+        var admin = await Admin();
+        var u = await LoginPhone("9880000811", "Points Racer");
+        Assert.Equal(200, (await admin.Put("/api/admin/growth/settings", new { loyalty = new { enabled = true, min_redeem_points = 100, max_redeem_percent = 50, point_value_paise = 100 } })).Status);
+        Assert.Equal(200, (await admin.Post("/api/admin/growth/loyalty/adjust", new { user_id = u.Id, points = 300, note = "Goodwill" })).Status);
+        var results = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => u.Post("/api/loyalty/redeem", new { points = 100 })));
+        Assert.All(results, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(3, results.Count(x => x.Status == 200));
+        Assert.Equal(3, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM coupons WHERE only_user_id = @id", new { id = u.Id }));
+        Assert.Equal(0, await ApiFactory.DbScalarAsync<long>("SELECT COALESCE(SUM(points),0) FROM loyalty_ledger WHERE user_id = @id", new { id = u.Id }));
+    }
 }
