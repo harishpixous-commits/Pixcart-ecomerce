@@ -317,4 +317,19 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(1, results.Count(x => x.Status == 200));
         Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM referrals WHERE referee_id = @id", new { id = bob.Id }));
     }
+
+    [Fact]
+    public async Task Gift_card_redeemed_many_times_at_once_pays_out_once()
+    {
+        var admin = await Admin();
+        var u = await LoginPhone("9880000808", "Gift Racer");
+        Assert.Equal(200, (await admin.Put("/api/admin/growth/settings", new { gift_cards = new { enabled = true, min_paise = 10000, max_paise = 100000 } })).Status);
+        var made = await admin.Post("/api/admin/growth/gift-cards", new { amount_paise = 20000 });
+        Assert.True(made.Status is 200 or 201, made.ToString());
+        var code = made.Json["items"]![0]!["code"]!.GetValue<string>();
+        var rs = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => u.Post("/api/gift-cards/redeem", new { code, amount_paise = 12000 })));
+        Assert.All(rs, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, rs.Count(x => x.Status == 200));
+        Assert.Equal(12000, await ApiFactory.DbScalarAsync<int>("SELECT COALESCE(SUM(amount_paise),0) FROM gift_card_uses WHERE user_id = @id", new { id = u.Id }));
+    }
 }
