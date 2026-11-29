@@ -303,4 +303,18 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.All(results, x => Assert.True(x.Status < 500, x.ToString()));
         Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM push_tokens WHERE token = @token", new { token }));
     }
+
+    [Fact]
+    public async Task The_same_referral_code_applied_at_once_counts_once_and_never_gives_a_server_error()
+    {
+        var admin = await Admin();
+        var ann = await LoginPhone("9880000806", "Ref Ann");
+        var bob = await LoginPhone("9880000807", "Ref Bob");
+        var code = (await ann.Get("/api/referral")).Json["code"]!.GetValue<string>();
+        Assert.Equal(200, (await admin.Put("/api/admin/growth/settings", new { referral = new { enabled = true, min_order_paise = 100, referrer_reward_paise = 10000, friend_reward_paise = 5000 } })).Status);
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => bob.Post("/api/referral/apply", new { code })));
+        Assert.All(results, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, results.Count(x => x.Status == 200));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM referrals WHERE referee_id = @id", new { id = bob.Id }));
+    }
 }

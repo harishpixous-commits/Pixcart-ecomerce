@@ -41,8 +41,15 @@ public static class ReferralRewards
         if (referrer == userId) throw new AppException("You cannot use your own code.", "own_code");
         if (await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM referrals WHERE referee_id = @userId", new { userId }) > 0) throw new AppException("You have already used a referral code.", "already_used", 409);
         if (await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM orders WHERE user_id = @userId", new { userId }) > 0) throw new AppException("Referral codes are for new customers, before the first order.", "not_new");
-        await db.ExecuteAsync("INSERT INTO referrals (id, referrer_id, referee_id, status, reward_paise, created_at) VALUES (@id, @referrer, @userId, 'joined', 0, @now)",
-            new { id = Guid.NewGuid(), referrer, userId, now = DateTime.UtcNow });
+        try
+        {
+            await db.ExecuteAsync("INSERT INTO referrals (id, referrer_id, referee_id, status, reward_paise, created_at) VALUES (@id, @referrer, @userId, 'joined', 0, @now)",
+                new { id = Guid.NewGuid(), referrer, userId, now = DateTime.UtcNow });
+        }
+        catch (MySqlConnector.MySqlException exc) when (exc.Number == 1062)  // a double tap: the other request already counted it
+        {
+            throw new AppException("You have already used a referral code.", "already_used", 409);
+        }
         return new JsonObject { ["ok"] = true, ["friend_reward_paise"] = cfg.Int("friend_reward_paise"), ["min_order_paise"] = cfg.Int("min_order_paise") };
     }
 

@@ -11,7 +11,8 @@ public class PushDAL(IMySqlDapperHelper db)
 
     public Task InsertAsync(PushTokenModel t) =>
         db.ExecuteAsync(
-            "INSERT INTO push_tokens (user_id, token, platform, app, created_at, last_seen_at, id) VALUES (@UserId, @Token, @Platform, @App, @CreatedAt, @LastSeenAt, @Id)", t);
+            "INSERT INTO push_tokens (user_id, token, platform, app, created_at, last_seen_at, id) VALUES (@UserId, @Token, @Platform, @App, @CreatedAt, @LastSeenAt, @Id) " +
+            "ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), platform = VALUES(platform), app = VALUES(app), last_seen_at = VALUES(last_seen_at)", t);
 
     public Task UpdateAsync(PushTokenModel t) =>
         db.ExecuteAsync("UPDATE push_tokens SET user_id = @UserId, platform = @Platform, app = @App, last_seen_at = @LastSeenAt WHERE id = @Id", t);

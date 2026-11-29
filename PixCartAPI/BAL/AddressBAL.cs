@@ -56,6 +56,7 @@ public class AddressBAL(AddressDAL dal, IMySqlDapperHelper db) : IAddressBAL
     public async Task<Dictionary<string, object?>> CreateAsync(UserModel user, AddressIn body)
     {
         await using var uow = await db.BeginAsync();
+        await uow.ExecuteScalarAsync<int>("SELECT 1 FROM users WHERE id = @id FOR UPDATE", new { id = user.Id }); // one person's address changes queue up
         var count = await dal.CountAsync(user.Id, uow.Transaction);
         if (count >= MaxAddresses) throw new AppException($"You can save up to {MaxAddresses} addresses", "address_limit");
         var makeDefault = body.IsDefault || count == 0;
@@ -90,6 +91,8 @@ public class AddressBAL(AddressDAL dal, IMySqlDapperHelper db) : IAddressBAL
     {
         var a = await GetOwnedAddressAsync(user.Id, id);
         await using var uow = await db.BeginAsync();
+        await uow.ExecuteScalarAsync<int>("SELECT 1 FROM users WHERE id = @id FOR UPDATE", new { id = user.Id }); // one person's address changes queue up
+        a = await GetOwnedAddressAsync(user.Id, id);
         Apply(a, body);
         if (body.IsDefault && !a.IsDefault)
         {
