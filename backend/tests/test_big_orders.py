@@ -77,3 +77,26 @@ async def test_lists_stay_fast_with_thousands_of_products_and_orders(client, adm
             slow.append((path, round(dt, 2)))
         assert len(r.content) < 600_000, (path, len(r.content))
     assert not slow, slow
+
+
+async def test_reviews_stay_fast_with_thousands_on_one_product(client, admin, categories):
+    tn, ka, shirt, cable = await marketplace(client, admin, categories)
+    async with SessionLocal() as s:
+        await s.execute(text("insert into users (id, phone, name, is_admin, is_active, created_at, updated_at) select gen_random_uuid(), '6' || lpad(g::text, 9, '0'), 'Reviewer ' || g, false, true, now(), now() from generate_series(1,4000) g"))
+        await s.execute(text("""insert into reviews (id, product_id, user_id, sub_order_id, verified, rating, title, body, status, media, media_status, seller_reply, helpful_count, report_count, created_at, updated_at)
+            select gen_random_uuid(), :p, u.id, null, false, 1 + (row_number() over ())::int % 5, 'Title', repeat('good ', 60), case when (row_number() over ()) % 10 = 0 then 'pending' else 'published' end, '[]'::jsonb, 'published', '', 0, 0, now() - (row_number() over ()) * interval '1 minute', now()
+            from users u where u.phone like '6%'"""), {"p": shirt["id"]})
+        await s.commit()
+    slug = shirt["slug"]
+    slow = []
+    for who, path in [(None, f"/api/catalog/products/{slug}/reviews"), (None, f"/api/catalog/products/{slug}/reviews?page=100&sort=helpful"), (None, f"/api/catalog/products/{slug}"),
+                      (admin, "/api/admin/reviews"), (admin, "/api/admin/reviews?status=pending"), (tn, "/api/seller/reviews")]:
+        t = time.perf_counter()
+        r = await (who or client).get(path)
+        dt = time.perf_counter() - t
+        assert r.status_code == 200, (path, r.status_code, r.text[:150])
+        print(f"TIMING {path} {dt:.2f}s {len(r.content)} bytes")
+        if dt > 1.0:
+            slow.append((path, round(dt, 2)))
+        assert len(r.content) < 400_000, (path, len(r.content))
+    assert not slow, slow
