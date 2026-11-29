@@ -619,12 +619,14 @@ async def mark_paid(session: AsyncSession, payment: Payment, provider_payment_id
     payment.status = "captured"
     payment.provider_payment_id = provider_payment_id
     payment.method = method[:20]
-    if order.status == "pending_payment":
+    subs = list((await session.execute(select(SubOrder).where(SubOrder.order_id == order.id).with_for_update())).scalars())
+    # Still waiting for payment means at least one package is waiting too. If every package was cancelled in the same moment
+    # the shopper paid, this is a late payment and is refunded below, not kept as a paid order with nothing to ship.
+    if order.status == "pending_payment" and any(sub.status == "pending_payment" for sub in subs):
         now = utcnow()
         order.status = "placed"
         order.payment_status = "paid"
         order.placed_at = now
-        subs = (await session.execute(select(SubOrder).where(SubOrder.order_id == order.id))).scalars()
         for sub in subs:
             if sub.status == "pending_payment":
                 sub.status = "placed"

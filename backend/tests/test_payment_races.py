@@ -58,3 +58,27 @@ async def test_cancelling_one_order_three_times_at_once_gives_back_one_coupon_us
     async with SessionLocal() as s:
         assert (await s.execute(select(Coupon).where(Coupon.code == "CANCELRACE"))).scalar_one().used_count == 0
         assert (await s.get(Variant, _u.UUID(sv["id"]))).stock == before
+
+
+async def test_paying_and_cancelling_at_the_same_moment_never_keeps_money_without_an_order(client, admin, categories, gateway):
+    tn, ka, shirt, cable = await marketplace(client, admin, categories)
+    buyer = await login_phone(client, "9300000072")
+    addr = await add_address(buyer, state="33")
+    await buyer.post("/api/cart/items", {"variant_id": cable["variants"][0]["id"], "qty": 1})
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "online", "idempotency_key": key()})
+    assert r.status_code == 201, r.text
+    order, pay = r.json()["order"], r.json()["payment"]
+    pid, sig = gateway.pay(pay["razorpay_order_id"])
+    body = {"razorpay_order_id": pay["razorpay_order_id"], "razorpay_payment_id": pid, "razorpay_signature": sig}
+    calls = [buyer.post("/api/payments/razorpay/verify", body), buyer.post(f"/api/orders/{order['id']}/cancel", {"reason": "Ordered by mistake"})] * 2
+    res = await asyncio.gather(*calls)
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:100]) for x in res]
+    got = (await buyer.get(f"/api/orders/{order['id']}")).json()
+    async with SessionLocal() as s:
+        captured = (await s.execute(select(func.count()).select_from(Payment).where(Payment.status == "captured"))).scalar_one()
+        refunds = list((await s.execute(select(Refund))).scalars())
+    cancelled = all(sub["status"] == "cancelled" for sub in got["sub_orders"])
+    if cancelled and captured:
+        assert len(refunds) == 1 and refunds[0].amount_paise == order["grand_total"], ([(x.amount_paise, x.status) for x in refunds], got["status"])
+    if not cancelled:
+        assert not refunds
