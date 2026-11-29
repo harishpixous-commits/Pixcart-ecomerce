@@ -30,6 +30,10 @@ public class WarehouseModel
     public bool IsDefault { get; set; }
     /// <summary>warehouses.is_active</summary>
     public bool IsActive { get; set; }
+    /// <summary>warehouses.pickup_enabled</summary>
+    public bool PickupEnabled { get; set; }
+    /// <summary>warehouses.pickup_hours</summary>
+    public string PickupHours { get; set; } = "";
     /// <summary>warehouses.shiprocket_pickup_name</summary>
     public string ShiprocketPickupName { get; set; } = "";
     /// <summary>warehouses.lat</summary>

@@ -43,7 +43,7 @@ public partial class SellerHubBAL(IMySqlDapperHelper db,IInventoryBAL stock,Inve
         foreach(var w in rows)
         {
             var units=await db.ExecuteScalarAsync<long>("SELECT COALESCE(SUM(quantity),0) FROM inventory_levels WHERE warehouse_id=@id",new{id=w.Id});var skus=await db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM inventory_levels WHERE warehouse_id=@id",new{id=w.Id});
-            result.Add(new JsonObject{["id"]=w.Id.ToString(),["code"]=w.Code,["name"]=w.Name,["line1"]=w.Line1,["line2"]=w.Line2,["city"]=w.City,["state_code"]=w.StateCode,["pincode"]=w.Pincode,["contact_name"]=w.ContactName,["contact_phone"]=w.ContactPhone,["gstin"]=w.Gstin,["is_default"]=w.IsDefault,["is_active"]=w.IsActive,["units"]=units,["skus"]=skus});
+            result.Add(new JsonObject{["id"]=w.Id.ToString(),["code"]=w.Code,["name"]=w.Name,["line1"]=w.Line1,["line2"]=w.Line2,["city"]=w.City,["state_code"]=w.StateCode,["pincode"]=w.Pincode,["contact_name"]=w.ContactName,["contact_phone"]=w.ContactPhone,["gstin"]=w.Gstin,["is_default"]=w.IsDefault,["is_active"]=w.IsActive,["pickup_enabled"]=w.PickupEnabled,["pickup_hours"]=w.PickupHours,["units"]=units,["skus"]=skus});
         }
         return result;
     }
@@ -57,7 +57,7 @@ public partial class SellerHubBAL(IMySqlDapperHelper db,IInventoryBAL stock,Inve
         {
             var code=Text(b,"code",2,20);if(!Regex.IsMatch(code,@"^[A-Za-z0-9\-]+$"))throw new ArgumentException("Invalid code");
             var phone=Text(b,"contact_phone",0,100,"");var gst=Text(b,"gstin",0,100,"");
-            body=new(){Id=id??Guid.NewGuid(),SellerId=s.Id,Code=code.ToUpperInvariant(),Name=Text(b,"name",2,80),Line1=Text(b,"line1",3,200),Line2=Text(b,"line2",0,200,""),City=Text(b,"city",2,80),StateCode=IndianFormats.ValidateStateCode(Text(b,"state_code",1,10)),Pincode=IndianFormats.ValidatePincode(Text(b,"pincode",1,20)),ContactName=Text(b,"contact_name",0,120,""),ContactPhone=phone.Length>0?IndianFormats.NormalizeMobile(phone):"",Gstin=gst.Length>0?IndianFormats.ValidateGstin(gst):"",IsActive=b["is_active"]?.GetValue<bool>()??true};
+            body=new(){Id=id??Guid.NewGuid(),SellerId=s.Id,Code=code.ToUpperInvariant(),Name=Text(b,"name",2,80),Line1=Text(b,"line1",3,200),Line2=Text(b,"line2",0,200,""),City=Text(b,"city",2,80),StateCode=IndianFormats.ValidateStateCode(Text(b,"state_code",1,10)),Pincode=IndianFormats.ValidatePincode(Text(b,"pincode",1,20)),ContactName=Text(b,"contact_name",0,120,""),ContactPhone=phone.Length>0?IndianFormats.NormalizeMobile(phone):"",Gstin=gst.Length>0?IndianFormats.ValidateGstin(gst):"",IsActive=b["is_active"]?.GetValue<bool>()??true,PickupEnabled=b["pickup_enabled"]?.GetValue<bool>()??false,PickupHours=Text(b,"pickup_hours",0,120,"")};
         }catch(Exception e)when(e is ArgumentException or InvalidOperationException){throw new AppException(e.Message,"validation",422);}
         await using(var tx=await db.BeginAsync())
         {
@@ -79,7 +79,7 @@ public partial class SellerHubBAL(IMySqlDapperHelper db,IInventoryBAL stock,Inve
             else
             {
                 body.Code=old.Code;
-                await tx.ExecuteAsync("UPDATE warehouses SET name=@Name,line1=@Line1,line2=@Line2,city=@City,state_code=@StateCode,pincode=@Pincode,contact_name=@ContactName,contact_phone=@ContactPhone,gstin=@Gstin,is_active=@IsActive,updated_at=UTC_TIMESTAMP(6) WHERE id=@Id",body);
+                await tx.ExecuteAsync("UPDATE warehouses SET name=@Name,line1=@Line1,line2=@Line2,city=@City,state_code=@StateCode,pincode=@Pincode,contact_name=@ContactName,contact_phone=@ContactPhone,gstin=@Gstin,is_active=@IsActive,pickup_enabled=@PickupEnabled,pickup_hours=@PickupHours,updated_at=UTC_TIMESTAMP(6) WHERE id=@Id",body);
                 if(old.IsActive!=body.IsActive)
                 {
                     var variants=await tx.QueryAsync<VariantModel>("SELECT v.* FROM variants v JOIN inventory_levels l ON l.variant_id=v.id WHERE l.warehouse_id=@id ORDER BY v.id FOR UPDATE",new{id=body.Id});
