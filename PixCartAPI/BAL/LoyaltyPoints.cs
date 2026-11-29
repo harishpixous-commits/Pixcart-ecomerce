@@ -126,6 +126,7 @@ public static class LoyaltyPoints
         var cfg = await LoyaltyCfgAsync(uow);
         if (!cfg.Bool("enabled")) throw new AppException("Loyalty points are not available right now.", "loyalty_off");
         if (points < cfg.Int("min_redeem_points")) throw new AppException($"Redeem at least {cfg.Int("min_redeem_points")} points at a time.", "below_minimum");
+        await uow.ExecuteScalarAsync<int>("SELECT 1 FROM users WHERE id = @userId FOR UPDATE", new { userId }); // one person's redeems queue up
         await RestoreExpiredAsync(uow, userId);
         var balance = await uow.ExecuteScalarAsync<long>("SELECT COALESCE(SUM(points),0) FROM loyalty_ledger WHERE user_id = @userId FOR UPDATE", new { userId });
         if (points > balance) throw new AppException("You do not have that many points.", "balance_too_low");

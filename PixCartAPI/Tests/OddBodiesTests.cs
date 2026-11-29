@@ -721,4 +721,27 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         var stocks = await ApiFactory.DbQueryAsync<int>("SELECT stock FROM variants WHERE product_id = @productId", new { productId });
         Assert.All(stocks, st => Assert.Equal(10 + ok, st));
     }
+
+    [Fact]
+    public async Task Overlapping_csv_bulk_edits_in_opposite_row_order_never_fail_with_a_server_error()
+    {
+        var (vid, productId, sellerId) = await CheckoutRulesTests.ShirtInStock("9400000813", "bulk-csv-race");
+        var ids = new List<Guid> { vid };
+        for (var n = 1; n <= 5; n++)
+        {
+            var id = Guid.NewGuid(); ids.Add(id);
+            await ApiFactory.DbExecAsync(
+                "INSERT INTO variants (id, product_id, seller_id, sku, options, mrp_paise, price_paise, stock, weight_grams, net_qty, is_active, created_at, updated_at) " +
+                "VALUES (@id, @productId, @sellerId, @sku, CAST('{}' AS JSON), 200000, 100000, 10, 500, NULL, 1, UTC_TIMESTAMP(), UTC_TIMESTAMP())",
+                new { id, productId, sellerId, sku = "CSV-RACE-" + n });
+        }
+        var tn = await LoginPhone("9400000813", "Csv Racer");
+        static MultipartFormDataContent Up(string csv) { var f = new MultipartFormDataContent(); f.Add(new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(csv)), "file", "v.csv"); return f; }
+        string Csv(IEnumerable<Guid> order) => "id,stock\n" + string.Join("\n", order.Select(i => $"{i},25")) + "\n";
+        var results = await Task.WhenAll(Enumerable.Range(0, 10).Select(n => tn.Post("/api/seller/variants/bulk-edit.csv?dry_run=false", Up(Csv(n % 2 == 0 ? ids : Enumerable.Reverse(ids))))));
+        Assert.All(results, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.True(results.Any(x => x.Status == 200));
+        var stocks = await ApiFactory.DbQueryAsync<int>("SELECT stock FROM variants WHERE product_id = @productId", new { productId });
+        Assert.All(stocks, st => Assert.Equal(25, st));
+    }
 }

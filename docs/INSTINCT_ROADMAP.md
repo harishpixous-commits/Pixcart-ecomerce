@@ -576,3 +576,5 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 244: BUG FIX (.NET): a delivery partner handing over and staff marking the same package delivered at the same moment could end in a server error (the two took the package and trip locks in opposite orders, a deadlock). The partner side now locks the package first. Test added; Python held (test added, no bug).
 - Push 245: BUG FIX (.NET): seller ship (or seller/staff cancel or deliver) at the same moment as a customer cancel could end in a server error (deadlock: package lock then order lock vs the reverse). Seller, staff and partner paths now lock the order first. Tests: seller ship vs cancels at once.
 - Push 247: seller bulk edit overlapping in opposite id order deadlocked (500); versions now locked in one fixed order.
+- Push 248: seller CSV bulk edit uploads overlapping in opposite row order deadlocked (500); versions now locked in one fixed order.
+- Push 249: .NET loyalty redeem race (4 coupons from 300 points) fixed by locking the user row; expiry job now locks order before packages (a cancel at the same time could deadlock).

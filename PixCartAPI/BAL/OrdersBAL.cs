@@ -1811,6 +1811,7 @@ public class OrdersBAL(
             }
             if (paid) continue;
             await using var uow = await db.BeginAsync();
+            await orders.OrderForUpdateAsync(order.Id, uow); // order first, then packages: the order every cancel and payment uses
             var subs = await orders.SubOrdersForUpdateAsync(order.Id, uow);
             foreach (var sub in subs.Where(s => s.Status == "pending_payment"))
                 await CancelSubOrderAsync(sub, "system", "Payment not completed in time", uow);

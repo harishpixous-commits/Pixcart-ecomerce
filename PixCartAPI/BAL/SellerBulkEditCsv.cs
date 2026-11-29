@@ -74,7 +74,9 @@ public partial class SellerProductsBAL
             if (Cell(body[k], "id") == "" && Cell(body[k], "sku") != "")
                 skuHit[k] = (await tx.QueryAsync<Guid>("SELECT id FROM variants WHERE seller_id = @sid AND LOWER(sku) = @sku LIMIT 2", new { sid = s.Id, sku = Cell(body[k], "sku").TrimStart('\'').ToLowerInvariant() })).ToList();
         string IdOf(int k) => skuHit.TryGetValue(k, out var h) && h.Count == 1 ? h[0].ToString() : Cell(body[k], "id");
-        for (var k = 0; k < body.Count; k++) if (Guid.TryParse(IdOf(k), out var g) && !found.ContainsKey(g) && await dal.VariantAsync(s.Id, g, tx) is { } v) found[g] = v;
+        // lock in one fixed order (not file order) so two overlapping uploads cannot deadlock
+        foreach (var g in Enumerable.Range(0, body.Count).Select(k => Guid.TryParse(IdOf(k), out var x) ? x : Guid.Empty).Where(x => x != Guid.Empty).Distinct().OrderBy(x => x))
+            if (await dal.VariantAsync(s.Id, g, tx) is { } v) found[g] = v;
         var busy = await deals.ActiveVariantIdsAsync(found.Keys.ToList());
         var rows = new JsonArray(); int changed = 0, n = 1; var seen = new HashSet<Guid>(); var touched = new HashSet<Guid>();
         foreach (var r in body)
