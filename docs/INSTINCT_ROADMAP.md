@@ -565,3 +565,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 231: emoji and other-script text round trip, and odd Unicode sweep on staff, seller and customer write routes (.NET tests; no bug found).
 - Push 232: odd request headers sweep (.NET test; no bug found).
 - Push 233: parallel return requests and parallel seller approve/received give one return, one refund and a balanced ledger (.NET test; no bug found).
+- Push 234: four payout runs at once pay each seller balance once (.NET test; no bug found).
