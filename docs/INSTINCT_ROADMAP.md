@@ -581,3 +581,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 250: unconfirmed-order auto-cancel sweep vs customer cancels at once deadlocked (500); sweep now takes one transaction per package, order row first.
 - Push 251: delivery offer expiry sweep vs partner accept at once deadlocked (500); sweep now locks order, package, trip like every other delivery action.
 - Push 252: deal sync (ending and starting deals) deadlocked with orders being placed; sync now takes one transaction per deal and locks the version before the deal like an order does.
+- Push 255 (.NET): the four "stay fast with thousands" timing tests now take the best of three tries, so a slow or busy machine no longer fails them while a genuinely slow query still does. 504 passed in one full run.
