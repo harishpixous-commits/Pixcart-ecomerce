@@ -430,4 +430,19 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(1, rs.Count(x => x.Status == 201));
         Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM coupons WHERE code = 'RACE50'"));
     }
+
+    [Fact]
+    public async Task Admin_settings_saved_many_times_at_once_never_give_a_server_error()
+    {
+        var admin = await Admin();
+        var calls = new List<Task<Res>>();
+        for (var i = 0; i < 4; i++)
+        {
+            calls.Add(admin.Put("/api/admin/settings", new { admin_layout_default = i % 2 == 0 ? "glass" : "rail" }));
+            calls.Add(admin.Put("/api/admin/growth/settings", new { referral = new { enabled = i % 2 == 1, min_order_paise = 100 + i } }));
+            calls.Add(admin.Put("/api/admin/review-settings", new { photos = i % 2 == 1 }));
+        }
+        var rs = await Task.WhenAll(calls);
+        Assert.All(rs, x => Assert.True(x.Status < 500, x.ToString()));
+    }
 }
