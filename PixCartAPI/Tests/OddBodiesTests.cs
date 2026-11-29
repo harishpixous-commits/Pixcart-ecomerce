@@ -1,3 +1,4 @@
+using Utils;
 using BAL;
 using BAL.Interface;
 using DAL;
@@ -950,5 +951,55 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         var res = await Task.WhenAll(calls);
         Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
         Assert.True(res.Skip(7).Take(2).Count(x => x.Status == 200) <= 1);
+    }
+
+    [Fact]
+    public async Task Coupon_edits_while_customers_order_never_fail_and_count_every_use()
+    {
+        var admin = await Admin();
+        var (variantId, _, _) = await CheckoutRulesTests.ShirtInStock("9400000901", "coupon-edit-shirt");
+        object Body(int i) => new { code = "EDITME", description = "", kind = "flat", value = 500 + i * 100, min_order_paise = 0, usage_limit = 50 - i, per_user_limit = 1, is_active = true, show_on_checkout = false, is_automatic = false };
+        var made = await admin.Post("/api/admin/coupons", Body(0));
+        Assert.Equal(201, made.Status);
+        var cid = made.Json["id"]!.GetValue<string>();
+        var calls = new List<Task<Res>>();
+        for (var i = 0; i < 4; i++)
+        {
+            var b = await LoginPhone($"96200009{i:00}", $"Coupon Editor {i}");
+            var addr = await AddAddress(b, state: "33");
+            await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+            calls.Add(b.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N"), coupon_code = "EDITME" }));
+        }
+        for (var i = 0; i < 4; i++) calls.Add(admin.Put($"/api/admin/coupons/{cid}", Body(i)));
+        var res = await Task.WhenAll(calls);
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.True(res.Skip(4).Any(x => x.Status == 200), string.Join(",", res.Skip(4).Select(x => x.Status)));
+        var won = res.Take(4).Count(x => x.Status == 201);
+        Assert.Equal(won, await ApiFactory.DbScalarAsync<int>("SELECT used_count FROM coupons WHERE code = 'EDITME'"));
+    }
+
+    [Fact]
+    public async Task Payout_paid_send_and_cancel_at_once_never_fail_and_end_in_one_state()
+    {
+        var admin = await Admin();
+        var user = await LoginPhone("9890000301");
+        var sid = (await user.Post("/api/seller/register", new { display_name = "Payout Action Racer" })).Json["id"]!.GetValue<string>();
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var enc = scope.ServiceProvider.GetRequiredService<EncryptDecrypt>().Encrypt("123456789012");
+            await ApiFactory.DbExecAsync("UPDATE sellers SET status='approved', bank_account_enc=@enc, bank_account_last4='0000', bank_ifsc='SYNT0001234', bank_holder_name='Synthetic Holder' WHERE id=@sid", new { enc, sid });
+        }
+        await ApiFactory.DbExecAsync("INSERT INTO seller_ledger(id,seller_id,kind,amount,description,available_at,created_at) VALUES (@lid,@sid,'adjustment',250000,'Race',DATE_SUB(UTC_TIMESTAMP(6),INTERVAL 1 DAY),UTC_TIMESTAMP(6))", new { lid = Guid.NewGuid(), sid });
+        Assert.Equal(200, (await admin.Put("/api/admin/settings", new { payout_min_paise = 1000 })).Status);
+        Assert.Equal(200, (await admin.Post("/api/admin/payouts/run", new { })).Status);
+        var pid = await ApiFactory.DbScalarAsync<string>("SELECT CAST(id AS CHAR) FROM payouts WHERE seller_id = @sid", new { sid });
+        var res = await Task.WhenAll(
+            admin.Post($"/api/admin/payouts/{pid}/paid", new { utr = "UTR123456" }), admin.Post($"/api/admin/payouts/{pid}/paid", new { utr = "UTR123456" }),
+            admin.Post($"/api/admin/payouts/{pid}/cancel", new { }), admin.Post($"/api/admin/payouts/{pid}/cancel", new { }),
+            admin.Post($"/api/admin/payouts/{pid}/send", new { }));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        var status = await ApiFactory.DbScalarAsync<string>("SELECT status FROM payouts WHERE id = @pid", new { pid });
+        var tied = await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM seller_ledger WHERE payout_id = @pid", new { pid });
+        if (status == "cancelled") Assert.Equal(0, tied); else Assert.True(tied >= 1, $"{status} {tied}");
     }
 }
