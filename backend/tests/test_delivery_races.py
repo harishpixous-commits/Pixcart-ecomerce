@@ -165,3 +165,30 @@ async def test_offer_expiry_sweeps_and_partner_accepts_at_once_never_fail(client
     res = await asyncio.gather(sweep(), sweep(), *[r.post(f"/api/delivery/offers/{aid}/accept") for r, aid in jobs])
     bad = [x if isinstance(x, str) else (x.status_code, x.text[:150]) for x in res if (x != "ok" if isinstance(x, str) else x.status_code >= 500)]
     assert not bad, bad
+
+
+async def test_return_received_on_one_package_and_customer_cancel_of_another_at_once_never_fail(client, admin, categories):
+    from tests.test_orders import add_address, key, marketplace
+    from tests.test_phase2_money import ship_and_deliver
+    from tests.conftest import login_phone
+
+    tn, ka, shirt, cable = await marketplace(client, admin, categories)
+    buyer = await login_phone(client, "9600000841")
+    addr = await add_address(buyer, state="33")
+    await buyer.post("/api/cart/items", {"variant_id": shirt["variants"][0]["id"], "qty": 1})
+    await buyer.post("/api/cart/items", {"variant_id": cable["variants"][0]["id"], "qty": 1})
+    order = (await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()})).json()["order"]
+    subs = {s["seller"]["name"]: s["id"] for s in (await admin.get(f"/api/admin/orders/{order['id']}")).json()["sub_orders"]}
+    tn_sub, ka_sub = subs["Chennai Silks"], subs["Bengaluru Gadgets"]
+    await ship_and_deliver(tn, tn_sub)
+    item_id = (await buyer.get(f"/api/orders/{order['id']}/returnable")).json()["items"][tn_sub][0]["order_item_id"]
+    r = await buyer.post("/api/returns", {"sub_order_id": tn_sub, "items": [{"order_item_id": item_id, "qty": 1}], "reason": "size_fit", "refund_upi": "priya@okaxis"})
+    assert r.status_code == 201, r.text
+    rid = r.json()["id"]
+    assert (await tn.post(f"/api/seller/returns/{rid}", {"action": "approve"})).status_code == 200
+    assert (await tn.post(f"/api/seller/returns/{rid}", {"action": "picked_up", "courier": "DTDC", "tracking": "R123"})).status_code == 200
+    res = await asyncio.gather(
+        tn.post(f"/api/seller/returns/{rid}", {"action": "received"}),
+        buyer.post(f"/api/orders/{order['id']}/cancel", {"sub_order_id": ka_sub, "reason": "Changed my mind"}),
+    )
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:150]) for x in res]
