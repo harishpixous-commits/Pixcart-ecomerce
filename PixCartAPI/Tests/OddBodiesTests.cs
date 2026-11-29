@@ -1002,4 +1002,29 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         var tied = await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM seller_ledger WHERE payout_id = @pid", new { pid });
         if (status == "cancelled") Assert.Equal(0, tied); else Assert.True(tied >= 1, $"{status} {tied}");
     }
+
+    [Fact]
+    public async Task Many_gift_card_redeems_and_a_void_at_once_never_exceed_the_balance()
+    {
+        var admin = await Admin();
+        Assert.Equal(200, (await admin.Put("/api/admin/growth/settings", new { gift_cards = new { enabled = true, min_paise = 10000, max_paise = 100000 } })).Status);
+        var made = await admin.Post("/api/admin/growth/gift-cards", new { amount_paise = 20000 });
+        var card = made.Json["items"]![0]!;
+        var code = card["code"]!.GetValue<string>(); var id = card["id"]!.GetValue<string>();
+        var calls = new List<Task<Res>>();
+        for (var i = 0; i < 6; i++)
+        {
+            var b = await LoginPhone($"97700009{i:00}", $"Gift {i}");
+            calls.Add(b.Post("/api/gift-cards/redeem", new { code, amount_paise = 5000 }));
+        }
+        calls.Add(admin.Post($"/api/admin/growth/gift-cards/{id}/void", new { }));
+        var res = await Task.WhenAll(calls);
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        var ok = res.Take(6).Count(x => x.Status == 200);
+        Assert.True(ok <= 4, ok.ToString());
+        var used = await ApiFactory.DbScalarAsync<long>("SELECT COALESCE(SUM(amount_paise),0) FROM gift_card_uses");
+        var bal = await ApiFactory.DbScalarAsync<long>("SELECT balance_paise FROM gift_cards WHERE code = @code", new { code });
+        Assert.Equal(ok * 5000L, used);
+        Assert.Equal(20000L - used, bal);
+    }
 }
