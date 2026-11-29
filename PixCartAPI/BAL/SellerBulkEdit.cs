@@ -25,7 +25,7 @@ public partial class SellerProductsBAL
         var rows = new JsonArray(); int changed = 0;
         await using var tx = await db.BeginAsync();
         var found = new Dictionary<Guid, VariantModel>();
-        foreach (var id in ids) if (await dal.VariantAsync(s.Id, id, tx) is { } v) found[id] = v;
+        foreach (var id in ids.OrderBy(i => i)) if (await dal.VariantAsync(s.Id, id, tx) is { } v) found[id] = v; // lock in one fixed order so two overlapping edits cannot deadlock
         var busy = action == "price_percent" ? await deals.ActiveVariantIdsAsync(found.Keys.ToList()) : [];
         var touched = new HashSet<Guid>();
         foreach (var id in ids)
