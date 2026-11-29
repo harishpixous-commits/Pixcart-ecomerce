@@ -84,3 +84,45 @@ async def test_partner_fail_trip_cancel_package_cancel_and_deliver_at_once(clien
         admin.post(f"/api/admin/sub-orders/{sub_id}/deliver"),
     )
     assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:120]) for x in res]
+
+
+async def test_return_pickup_customer_cancel_and_seller_receive_at_once(client, admin, categories):
+    zone_id = await make_zone("Chennai Central", "Chennai", CHENNAI)
+    await admin.put("/api/admin/delivery/settings", {"auto_assign": True, "fleet_mode": "zones", "return_pickups": True})
+    tn, _ka, shirt, _ = await setup(client, admin, categories)
+    rider = await ready_partner(client, admin, "9600000831", "Return Racer", zone_id, 13.083, 80.271)
+    buyer, o = await cod_order(client, shirt, "9600000832")
+    sid = o["sub_orders"][0]["id"]
+    await tn.post(f"/api/seller/orders/{sid}/confirm")
+    await tn.post(f"/api/seller/orders/{sid}/ready-for-pickup")
+    offer = (await rider.get("/api/delivery/feed")).json()["offers"][0]
+    assert (await rider.post(f"/api/delivery/offers/{offer['id']}/accept")).status_code == 200
+    seller_code = (await tn.get(f"/api/seller/orders/{sid}")).json()["fleet"]["pickup_code"]
+    trip = f"/api/delivery/trips/{offer['id']}"
+    assert (await rider.post(f"{trip}/status", {"to": "picked", "code": seller_code})).status_code == 200
+    otp = (await buyer.get(f"/api/orders/{o['id']}")).json()["fleet"][sid]["otp"]
+    done = await client.post(f"{trip}/deliver", headers=rider.h(), data={"otp": otp, "cod_collected": str(offer["cod_amount"]), "cod_method": "cash"},
+                             files={"photo": ("door.png", png_bytes(), "image/png")})
+    assert done.status_code == 200, done.text
+    item_id = (await buyer.get(f"/api/orders/{o['id']}/returnable")).json()["items"][sid][0]["order_item_id"]
+    r = await buyer.post("/api/returns", {"sub_order_id": sid, "items": [{"order_item_id": item_id, "qty": 1}], "reason": "size_fit", "refund_upi": "priya@okaxis"})
+    rid = r.json()["id"]
+    assert (await tn.post(f"/api/seller/returns/{rid}", {"action": "approve"})).status_code == 200
+    pickup_code = (await buyer.get(f"/api/orders/{o['id']}/returnable")).json()["returns"][0]["fleet_pickup"]["code"]
+    pid = (await rider.get("/api/delivery/feed")).json()["offers"][0]["id"]
+    assert (await rider.post(f"/api/delivery/offers/{pid}/accept")).status_code == 200
+    ptrip = f"/api/delivery/trips/{pid}"
+    assert (await rider.post(f"{ptrip}/status", {"to": "reached"})).status_code == 200
+    res = await asyncio.gather(
+        rider.post(f"{ptrip}/status", {"to": "picked", "code": pickup_code}),
+        buyer.post(f"/api/returns/{rid}/cancel"),
+        tn.post(f"/api/seller/returns/{rid}", {"action": "received"}),
+        tn.post(f"/api/seller/returns/{rid}", {"action": "received"}),
+    )
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:200]) for x in res]
+    async with SessionLocal() as s:
+        from app.models import ReturnRequest, Refund
+        ret = (await s.execute(select(ReturnRequest).where(ReturnRequest.id == rid))).scalar_one()
+        refunds = (await s.execute(select(func.count()).select_from(Refund).where(Refund.sub_order_id == sid))).scalar_one()
+    assert ret.status in ("cancelled", "picked_up", "received")
+    assert refunds <= 1
