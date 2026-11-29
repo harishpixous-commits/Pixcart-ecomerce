@@ -262,8 +262,10 @@ public partial class ReturnsBAL(
     /// the refund row (reference: _receive).</summary>
     private async Task<List<Guid>> ReceiveAsync(ReturnRequestModel ret, IReadOnlyDictionary<Guid, string> conditions, IUnitOfWork uow)
     {
+        // One lock order everywhere: the order first, then its package. A cancel of another package in the same order holds the order and waits for this package, so taking the package first deadlocked.
+        var orderId = (await orders.GetSubAsync(ret.SubOrderId) ?? throw new NotFoundException("Order")).OrderId;
+        var order = await orders.OrderForUpdateAsync(orderId, uow) ?? throw new NotFoundException("Order");
         var sub = await orders.SubForUpdateAsync(ret.SubOrderId, uow) ?? throw new NotFoundException("Order");
-        var order = await orders.OrderForUpdateAsync(sub.OrderId, uow) ?? throw new NotFoundException("Order");
         var seller = await catalog.GetSellerAsync(sub.SellerId);
         var rows = await returnsDal.ItemsForReturnAsync(ret.Id, uow);
         var items = (await returnsDal.OrderItemsByIdsAsync(rows.Select(r => r.OrderItemId).ToList(), uow)).ToDictionary(i => i.Id);
