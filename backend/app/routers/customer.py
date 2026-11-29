@@ -380,7 +380,7 @@ async def write_review(slug: str, body: ReviewIn, user: CurrentUser, session: Se
 @router.delete("/api/catalog/products/{slug}/reviews")
 async def delete_review(slug: str, user: CurrentUser, session: SessionDep) -> dict:
     p = await _product_by_slug(session, slug)
-    r = (await session.execute(select(Review).where(Review.product_id == p.id, Review.user_id == user.id))).scalar_one_or_none()
+    r = (await session.execute(select(Review).where(Review.product_id == p.id, Review.user_id == user.id).with_for_update())).scalar_one_or_none()
     if r is None:
         raise NotFound("Review")
     from app.services import loyalty as loyalty_svc

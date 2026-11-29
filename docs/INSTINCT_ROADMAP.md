@@ -593,3 +593,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 243: BUG FIX (Python): the unpaid-order expiry job run by several workers at once, or together with a customer cancel, gave the stock back twice (52 in stock instead of 50). The cancel now locks the order first and re-reads the status. Test added. .NET already locked, test added.
 - Push 246: loyalty redeem race fixed (5 at once spent more than balance); user row locked first. 411 passed.
 - Push 253 (Python): real bug fix. Cancels, ship, partner taps, the expiry sweep and the unconfirmed-order job now take locks in one order (order, package, trip; a return pickup takes the return first), so they queue instead of deadlocking. 418 passed in one full run.
+- Push 254 (Python): real bug fix. Staff moderating a review while the customer deleted it (or two staff clicks at once) could give a server error; the review row is now locked in both. New test tests/test_review_races.py.

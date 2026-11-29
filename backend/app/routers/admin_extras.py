@@ -268,7 +268,8 @@ async def moderate_review(review_id: uuid.UUID, action: Literal["publish", "hide
                           admin: Perm("catalog"), session: SessionDep) -> dict:
     """publish / hide the review (publishing also closes its reports as dismissed, hiding as upheld);
     publish-media / hide-media for its photos and videos only; dismiss-reports keeps the review as it is."""
-    r = await session.get(Review, review_id)
+    # locked: two staff clicks, or a click and the customer deleting the review, queue up (a deleted row gave a server error)
+    r = (await session.execute(select(Review).where(Review.id == review_id).with_for_update())).scalar_one_or_none()
     if r is None:
         raise NotFound("Review")
     if action == "publish":
