@@ -28,3 +28,25 @@ async def test_seller_edits_while_shoppers_order(client, admin, categories):
     async with SessionLocal() as s:
         v = await s.get(Variant, uuid.UUID(vid))
         assert v.stock >= 0
+
+
+async def test_approve_reject_and_archive_at_once(client, admin, categories):
+    from tests.conftest import upload_image
+
+    tn, ka, shirt, cable = await marketplace(client, admin, categories)
+    img = await upload_image(client, ka)
+    r = await ka.post("/api/seller/products", {"category_id": categories["mobiles"], "title": "Race Charger", "brand": "Acme", "description": "A well made product with great materials and finish.",
+                                               "highlights": ["Durable"], "specs": {"Material": "Cotton"}, "hsn_code": "6205", "gst_bps": 500, "images": [img],
+                                               "variants": [{"sku": "RC-1", "options": {}, "mrp_paise": 50000, "price_paise": 40000, "stock": 5}]})
+    assert r.status_code == 201, r.text
+    pid = r.json()["id"]
+    assert (await ka.post(f"/api/seller/products/{pid}/submit")).status_code == 200
+    results = await asyncio.gather(
+        admin.post(f"/api/admin/products/{pid}/approve"), admin.post(f"/api/admin/products/{pid}/approve"),
+        admin.post(f"/api/admin/products/{pid}/reject", {"reason": "Blurry photos, please retake"}),
+        ka.post(f"/api/seller/products/{pid}/archive"), ka.post(f"/api/seller/products/{pid}/archive"),
+    )
+    bad = [(r.status_code, r.text[:160]) for r in results if r.status_code >= 500]
+    assert not bad, bad
+    r = await admin.get(f"/api/admin/products/{pid}")
+    assert r.status_code == 200 and r.json()["status"] in {"approved", "rejected", "archived"}
