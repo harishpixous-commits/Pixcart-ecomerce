@@ -140,3 +140,13 @@ async def test_address_fields_at_their_exact_maximum_are_saved_and_one_over_is_r
         bad = dict(ok, **{field: "a" * n})
         x = await u.post("/api/addresses", bad)
         assert x.status_code == 422, (field, x.status_code, x.text[:200])
+
+
+async def test_the_same_push_token_registered_at_once_by_two_people_is_never_a_server_error(client, categories):
+    import asyncio
+    a = await login_phone(client, "9880000804", name="Push A")
+    b = await login_phone(client, "9880000805", name="Push B")
+    token = "t" * 40
+    rs = await asyncio.gather(*[(a if i % 2 == 0 else b).post("/api/push/tokens", {"token": token, "platform": "android", "app": "shop"}) for i in range(6)])
+    assert all(r.status_code < 500 for r in rs), [(r.status_code, r.text[:120]) for r in rs]
+    assert any(r.status_code in (200, 201) for r in rs), rs[0].text
