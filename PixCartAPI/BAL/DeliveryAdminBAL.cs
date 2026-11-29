@@ -606,6 +606,16 @@ public class DeliveryAdminBAL(
         }).ToList();
     }
 
+    /// <summary>One zone change at a time, so two requests cannot both pass the pincode and name checks and then both save.</summary>
+    private async Task<T> WithZoneLockAsync<T>(Func<Task<T>> body)
+    {
+        await using var holder = await db.BeginAsync();
+        if (await holder.ExecuteScalarAsync<long?>("SELECT GET_LOCK('pixcart_delivery_zones', 20)") != 1)
+            throw new AppException("Another zone change is in progress. Please try again.", "busy", 409);
+        try { return await body(); }
+        finally { await holder.ExecuteScalarAsync<long?>("SELECT RELEASE_LOCK('pixcart_delivery_zones')"); }
+    }
+
     private async Task CheckOverlapAsync(List<string> pins, Guid? zoneId)
     {
         foreach (var z in (await delivery.AllZonesAsync()).Where(z => z.IsActive && z.Id != zoneId))
@@ -633,6 +643,8 @@ public class DeliveryAdminBAL(
     {
         await StaffAsync(user);
         var pins = Pins(pincodes);
+        return await WithZoneLockAsync(async () =>
+        {
         if (isActive) await CheckOverlapAsync(pins, null);
         if ((await delivery.AllZonesAsync()).Any(z => string.Equals(z.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)))
             throw new AppException("A zone with this name exists", "zone_exists", 409);
@@ -644,6 +656,7 @@ public class DeliveryAdminBAL(
         await delivery.InsertZoneAsync(z);
         await AuditSimpleAsync(user, "delivery.zone_create", "delivery_zone", z.Id, z.Name);
         return (await ZoneOutAsync([z]))[0];
+        });
     }
 
     /// <summary>Reference: PUT /api/admin/delivery/zones/{zone_id}.</summary>
@@ -653,6 +666,8 @@ public class DeliveryAdminBAL(
         await StaffAsync(user);
         var z = await delivery.ZoneAsync(zoneId) ?? throw new NotFoundException("Zone");
         var pins = Pins(pincodes);
+        return await WithZoneLockAsync(async () =>
+        {
         if (isActive) await CheckOverlapAsync(pins, z.Id);
         if ((await delivery.AllZonesAsync()).Any(x => x.Id != z.Id && string.Equals(x.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)))
             throw new AppException("A zone with this name exists", "zone_exists", 409);
@@ -667,6 +682,7 @@ public class DeliveryAdminBAL(
         await delivery.UpdateZoneAsync(z);
         await AuditSimpleAsync(user, "delivery.zone_update", "delivery_zone", z.Id, z.Name);
         return (await ZoneOutAsync([z]))[0];
+        });
     }
 
     /// <summary>Reference: DELETE /api/admin/delivery/zones/{zone_id}.</summary>

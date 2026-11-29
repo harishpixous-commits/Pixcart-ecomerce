@@ -1049,4 +1049,25 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(1, res.Count(x => x.Status == 200));
         Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM admin_roles WHERE name = 'Shared desk'"));
     }
+
+    [Fact]
+    public async Task Zones_created_at_once_with_the_same_pincode_give_one_zone()
+    {
+        var admin = await Admin();
+        var res = await Task.WhenAll(Enumerable.Range(0, 5).Select(i => admin.Post("/api/admin/delivery/zones", new { name = $"Racer {i}", city = "Salem", pincodes = new[] { "636001", "636002" }, is_active = true })));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, res.Count(x => x.Status == 201));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM delivery_zones WHERE city = 'Salem'"));
+    }
+
+    [Fact]
+    public async Task Two_zones_edited_to_the_same_pincode_at_once_keep_pincodes_unique()
+    {
+        var admin = await Admin();
+        var a = (await admin.Post("/api/admin/delivery/zones", new { name = "Edit A", city = "Erode", pincodes = new[] { "638001" }, is_active = true })).Json["id"]!.GetValue<string>();
+        var b = (await admin.Post("/api/admin/delivery/zones", new { name = "Edit B", city = "Erode", pincodes = new[] { "638002" }, is_active = true })).Json["id"]!.GetValue<string>();
+        var res = await Task.WhenAll(new[] { (a, "Edit A"), (b, "Edit B") }.Select(z => admin.Put($"/api/admin/delivery/zones/{z.Item1}", new { name = z.Item2, city = "Erode", pincodes = new[] { "638009" }, is_active = true })));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, res.Count(x => x.Status == 200));
+    }
 }
