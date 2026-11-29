@@ -1,4 +1,4 @@
-"""Refuses a JSON body or a query string that carries a NUL character: the database cannot store it and it would end as a server error."""
+"""Refuses a JSON body or a query string or path that carries a NUL character: the database cannot store it and it would end as a server error."""
 from __future__ import annotations
 
 import json
@@ -11,7 +11,7 @@ class NulGuardMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and b"%00" in scope.get("query_string", b"").lower():
+        if scope["type"] == "http" and (b"%00" in scope.get("query_string", b"").lower() or "\x00" in scope.get("path", "") or b"%00" in scope.get("raw_path", b"").lower()):
             return await self._refuse(send)
         if scope["type"] != "http" or scope["method"] not in ("POST", "PUT", "PATCH"):
             return await self.app(scope, receive, send)

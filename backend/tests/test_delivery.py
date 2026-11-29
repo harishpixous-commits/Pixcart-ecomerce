@@ -763,3 +763,42 @@ async def test_upload_routes_never_server_error_on_empty_garbage_or_big_files(cl
                 if r.status_code >= 500: bad.append((m, path, r.status_code, name))
     assert n > 50
     assert not bad, bad[:30]
+
+
+async def test_partner_and_seller_reads_survive_odd_queries_and_every_role_survives_broken_bodies(client, admin, categories):
+    from app.main import app
+    from tests.conftest import make_seller
+    from tests.test_odd_queries import ODD
+    zone = await make_zone()
+    partner = await ready_partner(client, admin, "9880000151", "Query Rider", zone, 11.0168, 76.9558)
+    seller = await make_seller(client, admin, "9880000152", name="Query Seller", pan="QUERS1234Q")
+    spec = app.openapi()
+    bad, n = [], 0
+    zero = "00000000-0000-0000-0000-000000000000"
+    for who, prefix in ((partner, "/api/delivery/"), (seller, "/api/seller/")):
+        for path, ops in spec["paths"].items():
+            if not path.startswith(prefix) or any(x in path for x in ("download", "export", "/proof")):
+                continue
+            url = re.sub(r"\{[^}]+\}", zero, path)
+            if "get" in ops:
+                names = [p["name"] for p in ops["get"].get("parameters", []) if p["in"] == "query"] or ["q", "limit", "page", "sort"]
+                for v in ODD:
+                    r = await client.get(url, params={k: v for k in names}, headers=who.h()); n += 1
+                    if r.status_code >= 500: bad.append(("GET", path, r.status_code, v[:10]))
+                for odd_id in ("not-a-uuid", "9" * 400, "%00", "..%2f..%2fetc"):
+                    r = await client.get(re.sub(r"\{[^}]+\}", odd_id, path), headers=who.h()); n += 1
+                    if r.status_code >= 500: bad.append(("GET-id", path, r.status_code, odd_id[:10]))
+            for m in ("post", "put", "patch"):
+                if m not in ops or any(x in path for x in ("docs", "register", "import", "upload", "photo", "deliver")):
+                    continue
+                for raw, ctype in ((b"{bad json", "application/json"), (b"just text", "text/plain"), (b"[" * 20000, "application/json"), (b'{"a":' * 5000, "application/json"), (b"\xff\xfe\x00", "application/json")):
+                    r = await client.request(m.upper(), url, content=raw, headers={**who.h(), "content-type": ctype}); n += 1
+                    if r.status_code >= 500: bad.append((m, path, r.status_code, ctype))
+    assert n > 200, n
+    assert not bad, bad[:30]
+
+
+async def test_a_very_long_id_in_an_admin_url_is_not_a_server_error(client, admin):
+    for method, path in (("delete", "/api/admin/ai-providers/connections/"), ("put", "/api/admin/ai-providers/connections/")):
+        r = await client.request(method.upper(), path + "9" * 400, json={}, headers=admin.h())
+        assert r.status_code < 500, (method, r.status_code)

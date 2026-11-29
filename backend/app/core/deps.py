@@ -98,7 +98,7 @@ def audit(session: AsyncSession, actor: User | None, action: str, entity_type: s
             actor_user_id=actor.id if actor else None,
             action=action,
             entity_type=entity_type,
-            entity_id=str(entity_id),
+            entity_id=str(entity_id)[:64],  # the column holds 64 characters; a longer id in a URL must not become a server error
             detail=detail[:2000],
             created_at=utcnow(),
         )

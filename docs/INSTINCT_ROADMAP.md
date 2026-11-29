@@ -582,3 +582,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 216: cart limit (50 different items, cart_full) and wishlist limit (200, wishlist_full) tested.
 - Push 226: Python sweep test: approved delivery partner and seller, odd bodies and huge numbers, no server errors (Python already handled them; matches the .NET fix in Push 225).
 - Push 228: BUG FIX (Python), a CSV upload containing a NUL byte or a lone carriage return caused a server error on bulk edit, product import, stock import and assistant file upload; now read safely. Test: every upload route with empty, garbage and oversized files for staff and seller.
+- Push 229: BUG FIXES (Python): a NUL character in a URL path, and an admin URL id longer than 64 characters, caused server errors; now a clear 400 and a safe audit entry. Tests: partner/seller odd queries, odd path ids and broken bodies.
