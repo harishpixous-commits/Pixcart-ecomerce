@@ -609,4 +609,23 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.True(bad.Count == 0, string.Join(" | ", bad));
         Assert.Contains(await ApiFactory.DbScalarAsync<string>("SELECT status FROM products WHERE id = @productId", new { productId }), new[] { "approved", "rejected", "archived" });
     }
+
+    [Fact]
+    public async Task Notifications_stay_fast_with_thousands()
+    {
+        var me = await LoginPhone("9880000822", "Many Notes");
+        const string digits = "(SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9)";
+        var nums = $"(SELECT a.d + b.d*10 + c.d*100 + e.d*1000 AS g FROM {digits} a, {digits} b, {digits} c, {digits} e) t WHERE t.g < 5000";
+        await ApiFactory.DbExecAsync($"INSERT INTO notifications (id, user_id, event, channel, recipient, subject, body, link, variables, status, attempts, error, created_at, sent_at) SELECT UUID(), @uid, 'order_placed', 'inapp', '', CONCAT('Note ', t.g), REPEAT('b', 100), '', CAST('{{}}' AS JSON), 'sent', 1, '', DATE_SUB(UTC_TIMESTAMP(6), INTERVAL t.g SECOND), UTC_TIMESTAMP(6) FROM {nums}", new { uid = me.Id });
+        var slow = new List<string>();
+        foreach (var path in new[] { "/api/notifications", "/api/notifications?page=50", "/api/notifications/unread-count" })
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var r = await me.Get(path);
+            sw.Stop();
+            Assert.True(r.Status == 200 || r.Status == 404, path + " " + r.ToString());
+            if (sw.ElapsedMilliseconds > 1000) slow.Add($"{path} {sw.ElapsedMilliseconds}ms");
+        }
+        Assert.True(slow.Count == 0, string.Join("; ", slow));
+    }
 }
