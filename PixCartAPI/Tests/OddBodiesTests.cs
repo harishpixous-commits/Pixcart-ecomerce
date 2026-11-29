@@ -1,3 +1,7 @@
+using BAL;
+using BAL.Interface;
+using DAL;
+using Utils.Interface;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -346,5 +350,48 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(1, rs.Count(x => x.Status == 201));
         Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM orders WHERE user_id = @id", new { id = u.Id }));
         Assert.Equal(before - 1, await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @id", new { id = variantId }));
+    }
+
+    [Fact]
+    public async Task Paying_and_cancelling_at_the_same_moment_never_keeps_money_without_an_order()
+    {
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000801", "fuzz-pay-cancel");
+        var u = await LoginPhone("9880000810", "Pay Cancel Racer");
+        var addr = await AddAddress(u, state: "33");
+        await u.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var o = await u.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(o.Status == 201, o.ToString());
+        var oid = Guid.Parse(o.Json["order"]!["id"]!.GetValue<string>());
+        var total = o.Json["order"]!["grand_total"]!.GetValue<long>();
+        // make it look like an online order still waiting for payment
+        await ApiFactory.DbExecAsync("UPDATE orders SET status='pending_payment', payment_method='online', payment_status='pending' WHERE id=@oid", new { oid });
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET status='pending_payment' WHERE order_id=@oid", new { oid });
+        var pid = Guid.NewGuid();
+        await ApiFactory.DbExecAsync(
+            "INSERT INTO payments(id,order_id,provider,provider_order_id,amount_paise,currency,status,method,error,created_at) VALUES(@pid,@oid,'razorpay',@rzp,@total,'INR','created','','',UTC_TIMESTAMP())",
+            new { pid, oid, rzp = "order_race_" + oid.ToString("N")[..8], total });
+        async Task<string> Pay()
+        {
+            using var scope = Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<IMySqlDapperHelper>();
+            var dal = scope.ServiceProvider.GetRequiredService<OrdersDAL>();
+            var bal = scope.ServiceProvider.GetRequiredService<IOrdersBAL>();
+            try
+            {
+                await using var uow = await db.BeginAsync();
+                var pay = (await dal.LatestPaymentAsync(oid, uow))!;
+                var r = await bal.MarkPaidAsync(pay, "pay_race_1", "upi", total, uow);
+                await uow.CommitAsync();
+                return r;
+            }
+            catch (Exception e) { return "error:" + e.GetType().Name; }
+        }
+        var results = await Task.WhenAll(Pay(), u.Post($"/api/orders/{oid}/cancel", new { reason = "Ordered by mistake" }).ContinueWith(t => t.Result.Status.ToString()));
+        var subs = await ApiFactory.DbQueryAsync<string>("SELECT status FROM sub_orders WHERE order_id = @oid", new { oid });
+        var captured = await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM payments WHERE order_id = @oid AND status = 'captured'", new { oid });
+        var refunds = await ApiFactory.DbScalarAsync<long>("SELECT COALESCE(SUM(amount_paise),0) FROM refunds WHERE order_id = @oid", new { oid });
+        var note = string.Join(",", results) + " subs=" + string.Join(",", subs) + " captured=" + captured + " refunds=" + refunds;
+        Assert.DoesNotContain(results, r => r.StartsWith("error") || r == "500");
+        if (captured == 1 && subs.All(x => x == "cancelled")) Assert.True(refunds == total, note);
     }
 }
