@@ -563,3 +563,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 227: every upload route survives empty, garbage and oversized files for staff and sellers (.NET test; no bug found).
 - Push 230: BUG FIX (.NET): an audit entry for an id longer than 64 characters (e.g. deleting an AI connection with a long id in the URL) caused a server error; now stored safely. Test: odd path ids and broken bodies (bad JSON, text/plain, deep nesting) for staff, seller and customer on every route.
 - Push 231: emoji and other-script text round trip, and odd Unicode sweep on staff, seller and customer write routes (.NET tests; no bug found).
+- Push 232: odd request headers sweep (.NET test; no bug found).

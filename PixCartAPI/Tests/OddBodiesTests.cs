@@ -175,4 +175,36 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Contains(text, Strings(back));
         Assert.Contains("Need help 🙏", Strings(back));
     }
+
+    [Fact]
+    public async Task Odd_request_headers_never_server_error()
+    {
+        var headers = new (string, string)[]
+        {
+            ("Authorization", "Bearer " + new string('a', 9000)), ("Authorization", "Bearer a.b.c"), ("Authorization", "Bearer "), ("Authorization", "Basic !!!"),
+            ("Authorization", "Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0."), ("Cookie", "x=" + new string('y', 7000)), ("Cookie", "a=b; ; =; =="),
+            ("Accept-Language", "xx-ZZ;q=abc,*;q=9," + string.Concat(Enumerable.Repeat("en,", 2000))), ("X-Forwarded-For", new string('a', 5000)),
+            ("X-Forwarded-For", "::1,,,  ,999.999.999.999"), ("X-Real-IP", "not an ip"), ("Accept", "*/*;q=x, application/json;q=-1"), ("User-Agent", "u"), ("User-Agent", new string('u', 5000)),
+            ("Origin", "null"), ("Referer", "http://[::1"),
+        };
+        var paths = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Contains("GET"))
+            .Select(e => "/" + (e.RoutePattern.RawText ?? "").TrimStart('/'))
+            .Where(p => p.StartsWith("/api", StringComparison.OrdinalIgnoreCase) && !Skip.Any(x => p.Contains(x, StringComparison.OrdinalIgnoreCase)) && !p.Contains("/admin", StringComparison.OrdinalIgnoreCase) && !p.Contains("download", StringComparison.OrdinalIgnoreCase) && !p.Contains("export", StringComparison.OrdinalIgnoreCase))
+            .Select(p => System.Text.RegularExpressions.Regex.Replace(p, @"\{[^}]+\}", "00000000-0000-0000-0000-000000000000")).Distinct().Take(60).Concat(["/api/auth/me", "/api/site", "/api/cart"]).ToList();
+        var bad = new List<string>(); int sent = 0;
+        var browser = Factory.Browser();
+        foreach (var (k, v) in headers)
+            foreach (var p in paths)
+            {
+                try
+                {
+                    var r = await browser.SendAsync(HttpMethod.Get, p, null, null, new Dictionary<string, string> { [k] = v }); sent++;
+                    if (r.Status >= 500) bad.Add($"{p} {k} {r.Status}");
+                }
+                catch (Exception e) { bad.Add($"{p} {k} EXC {e.GetType().Name} {e.Message[..Math.Min(50, e.Message.Length)]}"); }
+            }
+        Assert.True(sent > 500, $"only {sent} requests");
+        Assert.True(bad.Count == 0, string.Join("; ", bad.Distinct().Take(20)));
+    }
 }
