@@ -567,3 +567,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 233: parallel return requests and parallel seller approve/received give one return, one refund and a balanced ledger (.NET test; no bug found).
 - Push 234: four payout runs at once pay each seller balance once (.NET test; no bug found).
 - Push 235: double tap fixes (.NET). Wishlist, cart add, stock alert and helpful vote no longer give a 500 or a wrong count when the same action runs at once (INSERT IGNORE). 475 passed, single full run.
+- Push 236: .NET counted an emoji as 2 characters in length limits, so a value at the limit with emoji was refused (Python counts 1). Fixed in the model checks and query checks. 476 passed, single full run. Python exact-max test added too (no bug).

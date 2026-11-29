@@ -161,8 +161,8 @@ public sealed partial class QueryRulesFilter : IAsyncResourceFilter
             case "date":
                 return DateMessage(v);
         }
-        if (r.MinLength is { } min && v.Length < min) return min == 1 ? "is required" : $"needs at least {min} characters";
-        if (r.MaxLength is { } maxLen && v.Length > maxLen) return $"can be at most {maxLen} characters";
+        if (r.MinLength is { } min && v.EnumerateRunes().Count() < min) return min == 1 ? "is required" : $"needs at least {min} characters";
+        if (r.MaxLength is { } maxLen && v.EnumerateRunes().Count() > maxLen) return $"can be at most {maxLen} characters";
         if (r.Pattern is { } p && !Regex.IsMatch(v, p))
             return PatternHints.TryGetValue(r.Name, out var hint) ? hint : "is not in the right format";
         return null;

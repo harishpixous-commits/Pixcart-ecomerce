@@ -25,8 +25,9 @@ public sealed class LenAttribute(int min = 0, int max = int.MaxValue) : Validati
         string? msg = null;
         if (value is string s)
         {
-            if (s.Length < min) msg = min == 1 ? "is required" : $"needs at least {min} characters";
-            else if (s.Length > max) msg = $"can be at most {max} characters";
+            var n = s.EnumerateRunes().Count(); // characters as people count them (an emoji is one)
+            if (n < min) msg = min == 1 ? "is required" : $"needs at least {min} characters";
+            else if (n > max) msg = $"can be at most {max} characters";
         }
         else if (value is System.Collections.ICollection c)
         {

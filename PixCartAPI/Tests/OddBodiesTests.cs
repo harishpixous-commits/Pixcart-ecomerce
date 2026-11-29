@@ -247,4 +247,25 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.All(alerts, x => Assert.True(x.Status < 500, x.ToString()));
         Assert.True(await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM stock_alerts WHERE user_id = @id", new { id = u.Id }) <= 1);
     }
+
+    [Fact]
+    public async Task Address_fields_at_their_exact_maximum_are_saved_and_one_over_is_refused()
+    {
+        var u = await LoginPhone("9880000802", "Max Length");
+        var e = "\U0001F600";
+        string Rep(int n) => string.Concat(Enumerable.Repeat(e, n));
+        var ok = new Dictionary<string, object>
+        {
+            ["full_name"] = Rep(120), ["phone"] = "9876500000", ["line1"] = Rep(200), ["line2"] = Rep(200), ["landmark"] = Rep(120),
+            ["city"] = Rep(80), ["state_code"] = "33", ["pincode"] = "600028", ["label"] = Rep(40), ["instructions"] = Rep(300),
+        };
+        var r = await u.Post("/api/addresses", ok);
+        Assert.True(r.Status == 201, r.ToString());
+        foreach (var (field, n) in new[] { ("full_name", 121), ("line1", 201), ("line2", 201), ("landmark", 121), ("city", 81), ("label", 41), ("instructions", 301) })
+        {
+            var bad = new Dictionary<string, object>(ok) { [field] = new string('a', n) };
+            var x = await u.Post("/api/addresses", bad);
+            Assert.True(x.Status == 422 || x.Status == 400, field + " " + x.ToString());
+        }
+    }
 }

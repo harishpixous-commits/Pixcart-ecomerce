@@ -14,8 +14,9 @@ public sealed class LenAttribute(int min, int max) : ValidationAttribute
     protected override ValidationResult? IsValid(object? value, ValidationContext context)
     {
         if (value is not string s) return ValidationResult.Success;
-        if (s.Length < min) return new ValidationResult(min == 1 ? "is required" : $"needs at least {min} characters");
-        if (s.Length > max) return new ValidationResult($"can be at most {max} characters");
+        var n = s.EnumerateRunes().Count();
+        if (n < min) return new ValidationResult(min == 1 ? "is required" : $"needs at least {min} characters");
+        if (n > max) return new ValidationResult($"can be at most {max} characters");
         return ValidationResult.Success;
     }
 }
