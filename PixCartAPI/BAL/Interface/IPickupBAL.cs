@@ -6,4 +6,8 @@ namespace BAL.Interface;
 public interface IPickupBAL
 {
     Task<JsonObject> OptionsAsync(Guid userId);
+
+    /// <summary>Checks the shopper's choices (seller id to warehouse id) against the same rules as OptionsAsync. Returns seller id to warehouse;
+    /// anything that does not qualify is refused, never quietly turned into delivery.</summary>
+    Task<Dictionary<Guid, Model.DomainModel.WarehouseModel>> ChosenPointsAsync(IReadOnlyList<CartBAL.CartLine> lines, IReadOnlyDictionary<string, string>? pickup);
 }

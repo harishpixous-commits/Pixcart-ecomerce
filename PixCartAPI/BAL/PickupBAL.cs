@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using BAL.Interface;
 using DAL;
 using Model.DomainModel;
+using Utils;
 using Utils.Interface;
 
 namespace BAL;
@@ -41,5 +42,29 @@ public class PickupBAL(ICartBAL cart, IGrowthBAL growth, IMySqlDapperHelper db) 
             });
         }
         return new JsonObject { ["enabled"] = true, ["packages"] = packages };
+    }
+
+    public async Task<Dictionary<Guid, WarehouseModel>> ChosenPointsAsync(IReadOnlyList<CartBAL.CartLine> lines, IReadOnlyDictionary<string, string>? pickup)
+    {
+        var outp = new Dictionary<Guid, WarehouseModel>();
+        if (pickup is null || pickup.Count == 0) return outp;
+        if (!((JsonObject)(await growth.GetAsync())["store_pickup"]!)["enabled"]!.GetValue<bool>())
+            throw new AppException("Store pickup is not available right now", "pickup_off");
+        foreach (var (sellerKey, whKey) in pickup)
+        {
+            if (!Guid.TryParse(sellerKey, out var sellerId) || !Guid.TryParse(whKey, out var whId))
+                throw new AppException("Choose a pickup point from the list", "pickup_invalid");
+            var items = lines.Where(l => l.Seller.Id == sellerId).ToList();
+            var wh = (await db.QueryAsync<WarehouseModel>(
+                "SELECT * FROM warehouses WHERE id = @whId AND seller_id = @sellerId AND is_active = 1 AND pickup_enabled = 1", new { whId, sellerId })).FirstOrDefault();
+            if (items.Count == 0 || wh is null) throw new AppException("That pickup point is not available", "pickup_invalid");
+            var variantIds = items.Select(l => l.Variant.Id).ToArray();
+            var have = (await db.QueryAsync<InventoryLevelModel>(
+                "SELECT * FROM inventory_levels WHERE warehouse_id = @wid AND variant_id IN @variantIds", new { wid = wh.Id, variantIds })).ToDictionary(r => r.VariantId, r => r.Quantity);
+            if (!items.All(l => have.GetValueOrDefault(l.Variant.Id) >= l.Item.Qty))
+                throw new AppException("That pickup point does not have everything in stock", "pickup_no_stock");
+            outp[sellerId] = wh;
+        }
+        return outp;
     }
 }

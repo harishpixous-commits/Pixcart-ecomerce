@@ -22,7 +22,8 @@ public class CheckoutController(IPickupBAL pickup, ICartBAL cart, IFeesBAL fees,
         [param: Required] Guid AddressId,
         [param: RegularExpression("^(cod|online)$")] string PaymentMethod = "online",
         [param: MaxLength(30)] string? CouponCode = null,
-        [param: Range(0, 500_000)] int TipPaise = 0);
+        [param: Range(0, 500_000)] int TipPaise = 0,
+        [param: MaxLength(20)] Dictionary<string, string>? Pickup = null);
 
     /// <summary>Which packages in the cart can be collected from the seller's warehouse (empty while store pickup is off).</summary>
     [HttpGet("pickup-options")]
@@ -49,7 +50,8 @@ public class CheckoutController(IPickupBAL pickup, ICartBAL cart, IFeesBAL fees,
                 catch (AppException exc) { typedErr = exc.Message; await limits.CountAsync(missKey); }
             }
         }
-        var view = await cart.ViewAsync(user.Id, address.Pincode, address.StateCode, typedRes?.FreeShipping ?? false);
+        var picked = await pickup.ChosenPointsAsync(await cart.LoadCartAsync(user.Id), body.Pickup);
+        var view = await cart.ViewAsync(user.Id, address.Pincode, address.StateCode, typedRes?.FreeShipping ?? false, picked.Keys.ToHashSet());
         var summary = view["summary"]!.AsObject();
         var codFee = body.PaymentMethod == "cod" ? cfg.Int("cod_fee_paise") : 0;
         summary["cod_fee"] = codFee;

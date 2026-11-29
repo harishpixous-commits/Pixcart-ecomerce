@@ -24,7 +24,7 @@ public interface IOrdersBAL
         bool noBag = false,
         string? currency = null,
         string giftMessage = "",
-        string deliverySlot = "");
+        string deliverySlot = "", IReadOnlyDictionary<string, string>? pickup = null);
 
     /// <summary>The order as its shopper sees it (reference: routers/orders.py order_detail with for_admin false).</summary>
     Task<JsonObject> DetailAsync(OrderModel order, bool forAdmin = false);

@@ -100,6 +100,16 @@ public class InventoryBAL(InventoryDAL inventory, IMySqlDapperHelper db,
         return outp;
     }
 
+    public async Task<Dictionary<Guid, List<(WarehouseModel Warehouse, int Qty)>>> AllocateAtAsync(
+        WarehouseModel warehouse, IReadOnlyList<(VariantModel Variant, int Qty)> lines, IUnitOfWork uow)
+    {
+        var levels = await inventory.LevelsForUpdateAsync(lines.Select(l => l.Variant.Id).OrderBy(id => id).ToList(), [warehouse.Id], uow);
+        var qtyAt = levels.ToDictionary(l => l.VariantId, l => l.Quantity);
+        foreach (var (variant, qty) in lines)
+            if (qtyAt.GetValueOrDefault(variant.Id) < qty) throw new InsufficientStockException(variant.Id, qtyAt.GetValueOrDefault(variant.Id));
+        return lines.ToDictionary(l => l.Variant.Id, l => new List<(WarehouseModel, int)> { (warehouse, l.Qty) });
+    }
+
     /// <summary>Sets one warehouse's level with a recorded movement (reference: inventory.set_quantity).</summary>
     public async Task<int> SetQuantityAsync(VariantModel variant, Guid warehouseId, int qty, Guid? actorId, string note, IUnitOfWork uow)
     {

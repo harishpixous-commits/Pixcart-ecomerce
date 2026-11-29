@@ -30,7 +30,8 @@ public class OrdersController(IOrdersBAL orders, IPlatformSettingsBAL platform, 
         bool NoBag = false,
         [param: MaxLength(300)] string GiftMessage = "",
         [param: MaxLength(60)] string DeliverySlot = "",
-        [param: RegularExpression("^[A-Z]{3}$")] string? Currency = null);
+        [param: RegularExpression("^[A-Z]{3}$")] string? Currency = null,
+        [param: MaxLength(20)] Dictionary<string, string>? Pickup = null);
 
     /// <summary>Place the order (reference: POST /api/orders).</summary>
     [HttpPost("")]
@@ -56,7 +57,8 @@ public class OrdersController(IOrdersBAL orders, IPlatformSettingsBAL platform, 
             noBag: body.NoBag,
             giftMessage: body.GiftMessage,
             deliverySlot: body.DeliverySlot,
-            currency: body.Currency);
+            currency: body.Currency,
+            pickup: body.Pickup);
         Response.StatusCode = StatusCodes.Status201Created;
         return new JsonObject
         {

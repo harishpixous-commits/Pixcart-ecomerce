@@ -23,6 +23,7 @@ public class OrdersBAL(
     AddressDAL addresses,
     CatalogDAL catalog,
     ICartBAL cart,
+    IPickupBAL pickupPoints,
     IPlatformSettingsBAL platform,
     IFeesBAL fees,
     ICouponsBAL coupons,
@@ -80,12 +81,12 @@ public class OrdersBAL(
     public async Task<(OrderModel Order, PaymentModel? Payment)> PlaceOrderAsync(
         UserModel user, Guid addressId, string paymentMethod, string idempotencyKey, long? expectedTotal,
         string? couponCode = null, int tipPaise = 0, string buyerGstin = "", string buyerBusiness = "",
-        string? instructions = null, bool noBag = false, string? currency = null, string giftMessage = "", string deliverySlot = "")
+        string? instructions = null, bool noBag = false, string? currency = null, string giftMessage = "", string deliverySlot = "", IReadOnlyDictionary<string, string>? pickup = null)
     {
         try
         {
             return await PlaceOrderOnceAsync(user, addressId, paymentMethod, idempotencyKey, expectedTotal, couponCode, tipPaise,
-                buyerGstin, buyerBusiness, instructions, noBag, currency, giftMessage, deliverySlot);
+                buyerGstin, buyerBusiness, instructions, noBag, currency, giftMessage, deliverySlot, pickup);
         }
         catch (MySqlException exc) when (exc.Number == 1062)
         {
@@ -100,7 +101,7 @@ public class OrdersBAL(
     private async Task<(OrderModel Order, PaymentModel? Payment)> PlaceOrderOnceAsync(
         UserModel user, Guid addressId, string paymentMethod, string idempotencyKey, long? expectedTotal,
         string? couponCode, int tipPaise, string buyerGstin, string buyerBusiness,
-        string? instructions, bool noBag, string? currency, string giftMessage, string deliverySlot)
+        string? instructions, bool noBag, string? currency, string giftMessage, string deliverySlot, IReadOnlyDictionary<string, string>? pickup)
     {
         var existing = await orders.FindByIdempotencyAsync(user.Id, idempotencyKey);
         if (existing is not null)
@@ -151,6 +152,8 @@ public class OrdersBAL(
 
         cfg = await ShippingZones.WithStateThresholdAsync(db, cfg, address.StateCode);
         var groups = CartBAL.GroupBySeller(lines, cfg, await ShippingZones.SurchargeAsync(db, address.Pincode), await ShippingZones.SellerFreeBoundsAsync(db), await ShippingZones.StateFeeAsync(db, address.StateCode), (coupon?.FreeShipping ?? false) || await LoyaltyPoints.FreeDeliveryAsync(db, user.Id));
+        var picked = await pickupPoints.ChosenPointsAsync(lines, pickup);
+        foreach (var g in groups) if (picked.ContainsKey(g.Seller.Id)) g.ShippingFee = 0; // collected from the warehouse: no delivery fee, no remote surcharge
         var now = DateTime.UtcNow;
         var isOnline = paymentMethod == "online";
         var categories = new Dictionary<Guid, CategoryModel>();
@@ -159,13 +162,16 @@ public class OrdersBAL(
 
         // Plan packages: one per (seller, warehouse) the stock is allocated from. A line no single warehouse can
         // fill is split across warehouses; each part ships in that warehouse's package.
-        var plans = new List<(SellerModel Seller, WarehouseModel Warehouse, List<(CartBAL.CartLine Line, int Qty)> Pieces, long Shipping)>();
+        var plans = new List<(SellerModel Seller, WarehouseModel Warehouse, List<(CartBAL.CartLine Line, int Qty)> Pieces, long Shipping, bool Pickup)>();
         foreach (var g in groups)
         {
             Dictionary<Guid, List<(WarehouseModel Warehouse, int Qty)>> alloc;
             try
             {
-                alloc = await inventory.AllocateAsync(g.Seller, g.Lines.Select(l => (l.Variant, l.Item.Qty)).ToList(), address.StateCode, uow);
+                var wanted = g.Lines.Select(l => (l.Variant, l.Item.Qty)).ToList();
+                alloc = picked.TryGetValue(g.Seller.Id, out var chosen)
+                    ? await inventory.AllocateAtAsync(chosen, wanted, uow)
+                    : await inventory.AllocateAsync(g.Seller, wanted, address.StateCode, uow);
             }
             catch (InventoryBAL.InsufficientStockException exc)
             {
@@ -182,7 +188,7 @@ public class OrdersBAL(
                 }
             var n = 0;
             foreach (var entry in byWh.Values)
-                plans.Add((g.Seller, entry.Warehouse, entry.Pieces, n++ == 0 ? g.ShippingFee : 0));
+                plans.Add((g.Seller, entry.Warehouse, entry.Pieces, n++ == 0 ? g.ShippingFee : 0, picked.ContainsKey(g.Seller.Id)));
         }
 
         // A line's coupon discount is shared by its parts in proportion to their quantity (the last part takes the rest).
@@ -310,8 +316,8 @@ public class OrdersBAL(
         foreach (var plan in plans)
         {
             idx++;
-            var (seller, wh, pieces, shipping) = plan;
-            var interstate = wh.StateCode != address.StateCode;
+            var (seller, wh, pieces, shipping, isPickup) = plan;
+            var interstate = !isPickup && wh.StateCode != address.StateCode; // handed over at the warehouse
             var subCod = idx == 1 ? codFee : 0;
             var subItems = pieces.Sum(pc => pc.Line.LineTotal * pc.Qty / pc.Line.Item.Qty);
             var lineDisc = pieces.ToDictionary(pc => pc.Line.Variant.Id, pc => pieceDisc[(pc.Line.Variant.Id, wh.Id)]);
@@ -334,6 +340,7 @@ public class OrdersBAL(
                 Total = subItems + shipping + subCod - subSellerDisc,
                 TaxableTotal = 0,
                 IsInterstate = interstate,
+                IsPickup = isPickup,
                 SettlementStatus = "not_due",
                 WarehouseId = wh.Id,
                 ExpectedDeliveryAt = DateTime.SpecifyKind(DateTime.Parse(maxDate), DateTimeKind.Utc),

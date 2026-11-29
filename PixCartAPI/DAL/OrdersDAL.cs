@@ -42,12 +42,12 @@ public class OrdersDAL(IMySqlDapperHelper db)
         uow.ExecuteAsync(
             """
             INSERT INTO sub_orders (id, order_id, seller_id, number, status, items_total, shipping_fee, cod_fee,
-                seller_discount, platform_discount, total, taxable_total, shipping_gst_bps, is_interstate,
+                seller_discount, platform_discount, total, taxable_total, shipping_gst_bps, is_interstate, is_pickup,
                 commission_paise, commission_gst_paise, tcs_paise, tds_paise, seller_payout_paise, settlement_status,
                 courier_name, tracking_number, tracking_url, cancelled_by, cancel_reason,
                 warehouse_id, expected_delivery_at, created_at, updated_at)
             VALUES (@Id, @OrderId, @SellerId, @Number, @Status, @ItemsTotal, @ShippingFee, @CodFee,
-                @SellerDiscount, @PlatformDiscount, @Total, @TaxableTotal, @ShippingGstBps, @IsInterstate,
+                @SellerDiscount, @PlatformDiscount, @Total, @TaxableTotal, @ShippingGstBps, @IsInterstate, @IsPickup,
                 @CommissionPaise, @CommissionGstPaise, @TcsPaise, @TdsPaise, @SellerPayoutPaise, @SettlementStatus,
                 @CourierName, @TrackingNumber, @TrackingUrl, @CancelledBy, @CancelReason,
                 @WarehouseId, @ExpectedDeliveryAt, @CreatedAt, @UpdatedAt)

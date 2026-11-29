@@ -30,6 +30,8 @@ public class SubOrderModel
     public int ShippingGstBps { get; set; }
     /// <summary>sub_orders.is_interstate</summary>
     public bool IsInterstate { get; set; }
+    /// <summary>sub_orders.is_pickup (the customer collects it from the warehouse)</summary>
+    public bool IsPickup { get; set; }
     /// <summary>sub_orders.commission_paise</summary>
     public long CommissionPaise { get; set; }
     /// <summary>sub_orders.commission_gst_paise</summary>

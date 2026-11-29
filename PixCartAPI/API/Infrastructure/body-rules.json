@@ -1297,6 +1297,22 @@
 "minimum": 0.0,
 "title": "Tip Paise"
 },
+"pickup": {
+"type": "object",
+"additionalProperties": {
+"type": "string"
+},
+"maxProperties": 20,
+"title": "Pickup"
+},
+"pickup": {
+"type": "object",
+"additionalProperties": {
+"type": "string"
+},
+"maxProperties": 20,
+"title": "Pickup"
+},
 "idempotency_key": {
 "type": "string",
 "maxLength": 64,

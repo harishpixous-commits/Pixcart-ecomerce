@@ -15,6 +15,10 @@ public interface IInventoryBAL
     Task<Dictionary<Guid, List<(WarehouseModel Warehouse, int Qty)>>> AllocateAsync(
         SellerModel seller, IReadOnlyList<(VariantModel Variant, int Qty)> lines, string shipState, IUnitOfWork uow);
 
+    /// <summary>Everything from one chosen warehouse (store pickup); rows locked in the same order as AllocateAsync.</summary>
+    Task<Dictionary<Guid, List<(WarehouseModel Warehouse, int Qty)>>> AllocateAtAsync(
+        WarehouseModel warehouse, IReadOnlyList<(VariantModel Variant, int Qty)> lines, IUnitOfWork uow);
+
     /// <summary>One stock change with its movement record; refreshes variants.stock (reference: change).</summary>
     /// <summary>Reference: inventory.set_quantity.</summary>
     Task<int> SetQuantityAsync(VariantModel variant, Guid warehouseId, int qty, Guid? actorId, string note, IUnitOfWork uow);
