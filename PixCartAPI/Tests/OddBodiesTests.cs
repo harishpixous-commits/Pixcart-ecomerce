@@ -332,4 +332,19 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(1, rs.Count(x => x.Status == 200));
         Assert.Equal(12000, await ApiFactory.DbScalarAsync<int>("SELECT COALESCE(SUM(amount_paise),0) FROM gift_card_uses WHERE user_id = @id", new { id = u.Id }));
     }
+
+    [Fact]
+    public async Task One_cart_checked_out_many_times_at_once_makes_one_order_and_takes_stock_once()
+    {
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000799", "fuzz-double-checkout");
+        var before = await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @id", new { id = variantId });
+        var u = await LoginPhone("9880000809", "Checkout Racer");
+        var addr = await AddAddress(u, state: "33");
+        await u.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var rs = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => u.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") })));
+        Assert.All(rs, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, rs.Count(x => x.Status == 201));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM orders WHERE user_id = @id", new { id = u.Id }));
+        Assert.Equal(before - 1, await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @id", new { id = variantId }));
+    }
 }
