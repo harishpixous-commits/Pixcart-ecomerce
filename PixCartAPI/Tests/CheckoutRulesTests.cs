@@ -3457,5 +3457,37 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
         Assert.True(bad.Count == 0, string.Join("; ", bad.Distinct().Take(30)));
     }
 
+    [Fact]
+    public async Task Parallel_return_requests_and_parallel_seller_actions_refund_and_book_the_ledger_once()
+    {
+        var (variantId, productId, sellerId) = await ShirtInStock("9400000801", "return-race-shirt");
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000801", "Return Race Owner");
+        var buyer = await LoginPhone("9620000801", "Return Racer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 2 });
+        var r = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(r.Status == 201, r.ToString());
+        var orderId = r.Json["order"]!["id"]!.GetValue<string>(); var subId = r.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{subId}/confirm")).Status);
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{subId}/pack")).Status);
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{subId}/ship", new { courier_name = "DTDC", tracking_number = "AWB88" })).Status);
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{subId}/deliver")).Status);
+        var line = (await buyer.Get($"/api/orders/{orderId}/returnable")).Json["items"]![subId]![0]!;
+        var items = new[] { new { order_item_id = line["order_item_id"]!.GetValue<string>(), qty = 2 } };
+
+        var asks = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => buyer.Post("/api/returns", new { sub_order_id = subId, items, reason = "size_fit", refund_upi = "priya@okaxis" })));
+        Assert.Equal(1, asks.Count(x => x.Status == 201));
+        Assert.All(asks.Where(x => x.Status != 201), x => Assert.True(x.Status is >= 400 and < 500, x.ToString()));
+        var rid = asks.Single(x => x.Status == 201).Json["id"]!.GetValue<string>();
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM return_requests WHERE sub_order_id = @subId", new { subId }));
+
+        var approves = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => owner.Post($"/api/seller/returns/{rid}", new { action = "approve" })));
+        Assert.Equal(1, approves.Count(x => x.Status == 200));
+        var receives = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => owner.Post($"/api/seller/returns/{rid}", new { action = "received" })));
+        Assert.Equal(1, receives.Count(x => x.Status == 200));
+        Assert.Equal(0L, await ApiFactory.DbScalarAsync<long>("SELECT COALESCE(SUM(amount), 0) FROM seller_ledger WHERE seller_id = @sellerId AND kind <> 'cod_collected'", new { sellerId }));
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }
