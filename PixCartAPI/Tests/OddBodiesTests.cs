@@ -802,4 +802,41 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.All(all, x => Assert.Equal("ok", x));
         Assert.Equal("ended", await ApiFactory.DbScalarAsync<string>("SELECT status FROM deals WHERE variant_id = @variantId", new { variantId }));
     }
+
+    [Fact]
+    public async Task Return_received_on_one_package_and_customer_cancel_of_another_at_once_never_fail()
+    {
+        var (varA, _, _) = await CheckoutRulesTests.ShirtInStock("9400000816", "recv-race-a");
+        var (varB, _, _) = await CheckoutRulesTests.ShirtInStock("9400000817", "recv-race-b", "33KOVAI9876K1Z");
+        var ownerA = await LoginPhone("9400000816", "Recv Owner A");
+        var buyer = await LoginPhone("9620000842", "Recv Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = varA, qty = 1 });
+        await buyer.Post("/api/cart/items", new { variant_id = varB, qty = 1 });
+        var r = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(r.Status == 201, r.ToString());
+        var order = r.Json["order"]!; var orderId = order["id"]!.GetValue<string>();
+        var subs = order["sub_orders"]!.AsArray();
+        Assert.Equal(2, subs.Count);
+        string sidA = "", sidB = "";
+        foreach (var sub in subs)
+        {
+            var id = sub!["id"]!.GetValue<string>();
+            if ((await ownerA.Get($"/api/seller/orders/{id}")).Status == 200) sidA = id; else sidB = id;
+        }
+        Assert.NotEqual("", sidA); Assert.NotEqual("", sidB);
+        Assert.Equal(200, (await ownerA.Post($"/api/seller/orders/{sidA}/confirm")).Status);
+        Assert.Equal(200, (await ownerA.Post($"/api/seller/orders/{sidA}/pack")).Status);
+        Assert.Equal(200, (await ownerA.Post($"/api/seller/orders/{sidA}/ship", new { courier_name = "DTDC", tracking_number = "AWB81" })).Status);
+        Assert.Equal(200, (await ownerA.Post($"/api/seller/orders/{sidA}/deliver")).Status);
+        var line = (await buyer.Get($"/api/orders/{orderId}/returnable")).Json["items"]![sidA]!.AsArray()[0]!;
+        var ret = await buyer.Post("/api/returns", new { sub_order_id = sidA, items = new[] { new { order_item_id = line["order_item_id"]!.GetValue<string>(), qty = 1 } }, reason = "size_fit", refund_upi = "priya@okaxis" });
+        Assert.True(ret.Status == 201, ret.ToString());
+        var rid = ret.Json["id"]!.GetValue<string>();
+        Assert.Equal(200, (await ownerA.Post($"/api/seller/returns/{rid}", new { action = "approve" })).Status);
+        var res = await Task.WhenAll(
+            ownerA.Post($"/api/seller/returns/{rid}", new { action = "received" }),
+            buyer.Post($"/api/orders/{orderId}/cancel", new { sub_order_id = sidB, reason = "Changed my mind" }));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+    }
 }

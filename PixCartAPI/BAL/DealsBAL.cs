@@ -34,19 +34,33 @@ public class DealsBAL(CatalogSupportDAL support, DealsDAL deals, CatalogDAL cata
         _lastSync = DateTime.UtcNow;
         var now = DateTime.UtcNow;
         var changed = 0;
-        await using var uow = await db.BeginAsync();
-        foreach (var d in await deals.ActiveEndedAsync(now, uow))
+        // One transaction per deal, and the version row before the deal row: an order locks them in that order, so a sync that held a
+        // deal while waiting for its version could deadlock with an order being placed.
+        IReadOnlyList<DealModel> ended, due;
+        await using (var scan = await db.BeginAsync()) { ended = await deals.ActiveEndedPlainAsync(now, scan); due = await deals.DueToStartPlainAsync(now, scan); }
+        foreach (var plain in ended)
         {
+            await using var uow = await db.BeginAsync();
+            await deals.VariantForUpdateAsync(plain.VariantId, uow);
+            if (await deals.DealForUpdateAsync(plain.Id, uow) is not { Status: "active" } d || d.EndsAt > now) continue;
             await EndAsync(d, "The deal time is over", uow);
+            await uow.CommitAsync();
             changed++;
         }
-        changed += await deals.EndMissedApprovedAsync(now, uow);
-        foreach (var d in await deals.DueToStartAsync(now, uow))
+        await using (var uow = await db.BeginAsync())
         {
+            changed += await deals.EndMissedApprovedAsync(now, uow);
+            await uow.CommitAsync();
+        }
+        foreach (var plain in due)
+        {
+            await using var uow = await db.BeginAsync();
+            await deals.VariantForUpdateAsync(plain.VariantId, uow);
+            if (await deals.DealForUpdateAsync(plain.Id, uow) is not { Status: "approved" } d || d.StartsAt > now || d.EndsAt <= now) continue;
             await StartAsync(d, uow);
+            await uow.CommitAsync();
             changed++;
         }
-        await uow.CommitAsync();
         return changed;
     }
 

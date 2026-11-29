@@ -19,6 +19,14 @@ public class DealsDAL(IMySqlDapperHelper db)
         return rows.ToList();
     }
 
+    /// <summary>Active deals whose time is over, read without locks: the caller locks each deal's version first, then the deal.</summary>
+    public async Task<IReadOnlyList<DealModel>> ActiveEndedPlainAsync(DateTime now, IUnitOfWork uow) =>
+        (await uow.QueryAsync<DealModel>("SELECT * FROM deals WHERE status = 'active' AND ends_at <= @now", new { now })).ToList();
+
+    /// <summary>Approved deals due to start, read without locks (see ActiveEndedPlainAsync).</summary>
+    public async Task<IReadOnlyList<DealModel>> DueToStartPlainAsync(DateTime now, IUnitOfWork uow) =>
+        (await uow.QueryAsync<DealModel>("SELECT * FROM deals WHERE status = 'approved' AND starts_at <= @now AND ends_at > @now ORDER BY starts_at", new { now })).ToList();
+
     /// <summary>Approved deals whose window never started (reference: the bulk end in sync).</summary>
     public Task<int> EndMissedApprovedAsync(DateTime now, IUnitOfWork uow) =>
         uow.ExecuteAsync(
