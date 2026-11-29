@@ -22,3 +22,17 @@ async def test_bundles_are_listed_and_add_their_permissions_to_a_role(admin):
     assert r2.status_code == 200 and "support" in r2.json()["permissions"] and "refunds" not in r2.json()["permissions"]
     bad = await admin.post("/api/admin/roles", {"name": "Bad bundle", "bundles": ["nope"]})
     assert bad.status_code == 400 and "unknown_bundle" in bad.text
+
+
+async def test_a_bundle_cannot_hand_out_permissions_the_person_lacks(admin, client):
+    r = await admin.post("/api/admin/roles", {"name": "Order lead", "permissions": ["orders", "staff"]})
+    code = r.json()["code"]
+    assert (await admin.post("/api/admin/staff", {"email": "lead2@kadai.in", "name": "Lead", "role": code, "password": "Warehouse@2026x"})).status_code == 201
+    token = (await client.post("/api/auth/login", json={"email": "lead2@kadai.in", "password": "Warehouse@2026x"})).json()["access_token"]
+    h = {"Authorization": f"Bearer {token}"}
+    assert (await client.get("/api/admin/permission-bundles", headers=h)).status_code == 200
+    # finance_team includes refunds and payouts, which this person does not hold
+    r = await client.post("/api/admin/roles", json={"name": "Sneaky money", "bundles": ["finance_team"]}, headers=h)
+    assert r.status_code == 403 and "payouts" in r.text
+    # order_desk also needs customers and support, which they lack
+    assert (await client.post("/api/admin/roles", json={"name": "Desk copy", "bundles": ["order_desk"]}, headers=h)).status_code == 403
