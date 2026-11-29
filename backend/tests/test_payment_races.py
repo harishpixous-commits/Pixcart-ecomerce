@@ -113,3 +113,28 @@ async def test_delivering_and_cancelling_a_shipped_package_at_once_ends_in_one_s
         stock = (await s.execute(select(Variant.stock).where(Variant.id == vid))).scalar_one()
     assert sub.status in ("delivered", "cancelled")
     assert stock == (stock0 if sub.status == "cancelled" else stock0 - 1), (sub.status, stock0, stock)
+
+
+async def test_seller_confirming_and_customer_cancelling_at_once_ends_in_one_state(client, admin, categories):
+    from app.models import SubOrder, Variant
+    tn, ka, shirt, cable = await marketplace(client, admin, categories)
+    vid = cable["variants"][0]["id"]
+    buyer = await login_phone(client, "9300000074")
+    addr = await add_address(buyer, state="33")
+    async with SessionLocal() as s:
+        stock0 = (await s.execute(select(Variant.stock).where(Variant.id == vid))).scalar_one()
+    await buyer.post("/api/cart/items", {"variant_id": vid, "qty": 1})
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()})
+    assert r.status_code == 201, r.text
+    order = r.json()["order"]
+    sub_id = (await buyer.get(f"/api/orders/{order['id']}")).json()["sub_orders"][0]["id"]
+    res = await asyncio.gather(
+        ka.post(f"/api/seller/orders/{sub_id}/confirm"), buyer.post(f"/api/orders/{order['id']}/cancel", {"reason": "Ordered by mistake"}),
+        ka.post(f"/api/seller/orders/{sub_id}/confirm"), buyer.post(f"/api/orders/{order['id']}/cancel", {"reason": "Ordered by mistake"}),
+    )
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:100]) for x in res]
+    async with SessionLocal() as s:
+        sub = await s.get(SubOrder, sub_id, populate_existing=True)
+        stock = (await s.execute(select(Variant.stock).where(Variant.id == vid))).scalar_one()
+    assert sub.status in ("confirmed", "cancelled"), sub.status
+    assert stock == (stock0 if sub.status == "cancelled" else stock0 - 1), (sub.status, stock0, stock)
