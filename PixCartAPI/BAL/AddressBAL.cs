@@ -109,6 +109,8 @@ public class AddressBAL(AddressDAL dal, IMySqlDapperHelper db) : IAddressBAL
     {
         var a = await GetOwnedAddressAsync(user.Id, id);
         await using var uow = await db.BeginAsync();
+        await uow.ExecuteScalarAsync<int>("SELECT 1 FROM users WHERE id = @id FOR UPDATE", new { id = user.Id }); // same lock order as create and edit, so they queue instead of deadlocking
+        a = await GetOwnedAddressAsync(user.Id, id);
         // soft delete: past orders keep their own snapshot, but the row stays for audit
         var wasDefault = a.IsDefault;
         a.IsDeleted = true;
