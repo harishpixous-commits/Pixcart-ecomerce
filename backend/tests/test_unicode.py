@@ -51,3 +51,34 @@ async def test_odd_unicode_text_never_server_error_on_customer_write_routes(clie
                     bad.append((m, path, r.status_code))
     assert n > 100
     assert not bad, bad[:30]
+
+
+ODD_HEADERS = [
+    {"Authorization": "Bearer " + "a" * 9000}, {"Authorization": "Bearer a.b.c"}, {"Authorization": "Bearer "}, {"Authorization": "Basic !!!"},
+    {"Authorization": "Bearer eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0."}, {"Cookie": "x=" + "y" * 7000}, {"Cookie": "a=b; ; =; =="},
+    {"Accept-Language": "xx-ZZ;q=abc,*;q=9," + "en," * 2000},
+    {"X-Forwarded-For": "a" * 5000}, {"X-Forwarded-For": "::1,,,  ,999.999.999.999"}, {"X-Real-IP": "not an ip"},
+    {"Accept": "*/*;q=x, application/json;q=-1"}, {"User-Agent": ""}, {"User-Agent": "u" * 5000}, {"Origin": "null"}, {"Referer": "http://[::1"},
+    {"Content-Type": "application/json; charset=utf-7"}, {"Content-Length": "99999999"},
+]
+
+
+async def test_odd_request_headers_never_server_error(client, categories):
+    from app.main import app
+    paths = [re.sub(r"\{[^}]+\}", "00000000-0000-0000-0000-000000000000", p) for p, ops in app.openapi()["paths"].items()
+             if "get" in ops and p.startswith("/api") and not any(x in p for x in ("/admin", "download", "export", "webhook"))][:60]
+    paths += ["/api/auth/me", "/api/site", "/api/cart", "/api/orders"]
+    bad, n = [], 0
+    for h in ODD_HEADERS:
+        for p in paths:
+            try:
+                r = await client.get(p, headers=h)
+            except Exception as e:
+                if "Content-Length" in h:
+                    continue  # the test client itself refuses a body length that does not match
+                bad.append((p, h, repr(e)[:80])); continue
+            n += 1
+            if r.status_code >= 500:
+                bad.append((p, list(h)[0], r.status_code))
+    assert n > 500
+    assert not bad, bad[:20]
