@@ -560,3 +560,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 223: tests for maintenance mode (public flag, validation, shopper orders held with cart kept, staff test order allowed) and editable error pages (.NET; Python already had them).
 - Push 224: odd-body sweep now also runs as an approved seller over every /api/seller write route (no server errors) (.NET test only).
 - Push 225: BUG FIX, a number too big for a decimal (e.g. lat 1e308) in a request body gave a server error on every route with a numeric rule; now a clear validation error. Tests: odd-body/query sweeps for approved delivery partner and seller reads (.NET).
+- Push 227: every upload route survives empty, garbage and oversized files for staff and sellers (.NET test; no bug found).

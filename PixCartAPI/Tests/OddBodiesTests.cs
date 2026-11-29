@@ -67,4 +67,38 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.True(sent > 100, $"only {sent} requests");
         Assert.True(bad.Count == 0, string.Join("; ", bad.Take(30)));
     }
+
+    [Fact]
+    public async Task Upload_routes_never_server_error_on_empty_garbage_or_oversized_files_for_staff_and_sellers()
+    {
+        await CheckoutRulesTests.ShirtInStock("9400000793", "fuzz-upload");
+        var routes = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>()?.Parameters.Any(p => p.ParameterType == typeof(IFormFile) || p.ParameterType.GetProperties().Any(x => x.PropertyType == typeof(IFormFile))) == true)
+            .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Where(m => m is "POST" or "PUT" or "PATCH").Select(m => (Method: m, Path: "/" + (e.RoutePattern.RawText ?? "").TrimStart('/'))))
+            .Where(r => !r.Path.Contains("backup", StringComparison.OrdinalIgnoreCase) && !r.Path.Contains("restore", StringComparison.OrdinalIgnoreCase))
+            .Distinct().ToList();
+        var seller = await LoginPhone("9400000793", "Upload Seller");
+        var bad = new List<string>(); int sent = 0;
+        foreach (var who in new[] { await Admin(), seller })
+            foreach (var (method, path) in routes)
+            {
+                var url = System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]+\}", "00000000-0000-0000-0000-000000000000");
+                var junk = new byte[2048];
+                new Random(7).NextBytes(junk);
+                foreach (var (bytes, type, name) in new (byte[], string, string)[] { ([], "image/png", "a.png"), (junk, "image/png", "a.png"), (junk, "application/pdf", "../../a.pdf"), (junk, "text/csv", "a.csv"), (new byte[3_000_000], "application/octet-stream", "big.bin") })
+                {
+                    using var form = new MultipartFormDataContent();
+                    var part = new ByteArrayContent(bytes); part.Headers.ContentType = new(type);
+                    form.Add(part, "file", name); form.Add(new StringContent("x"), "kind");
+                    try
+                    {
+                        var r = await who.B.SendAsync(new HttpMethod(method), url, form, who.Token); sent++;
+                        if (r.Status >= 500) bad.Add($"{method} {path} {r.Status} {name}");
+                    }
+                    catch (Exception e) { bad.Add($"{method} {path} EXC {e.GetType().Name}"); }
+                }
+            }
+        Assert.True(sent > 50, $"only {sent} requests");
+        Assert.True(bad.Count == 0, string.Join("; ", bad.Distinct().Take(30)));
+    }
 }
