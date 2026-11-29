@@ -45,3 +45,11 @@ async def test_one_cart_checked_out_many_times_at_once_makes_one_order(client, a
     async with SessionLocal() as s:
         n = (await s.execute(select(func.count()).select_from(Order).where(Order.user_id == uuid.UUID(str(buyer.user["id"]))))).scalar_one()
     assert n == 1
+
+
+async def test_the_same_coupon_code_created_at_once_makes_one_coupon(client, admin, categories):
+    rs = await asyncio.gather(*[admin.post("/api/admin/coupons", {"code": "RACE50", "kind": "flat", "value": 5000, "usage_limit": 10}) for _ in range(6)])
+    assert all(r.status_code < 500 for r in rs), [(r.status_code, r.text[:100]) for r in rs]
+    assert sum(r.status_code == 201 for r in rs) == 1, [r.status_code for r in rs]
+    async with SessionLocal() as s:
+        assert (await s.execute(select(func.count()).select_from(Coupon).where(Coupon.code == "RACE50"))).scalar_one() == 1
