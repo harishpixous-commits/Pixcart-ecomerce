@@ -268,4 +268,27 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
             Assert.True(x.Status == 422 || x.Status == 400, field + " " + x.ToString());
         }
     }
+
+    [Fact]
+    public async Task Review_at_exact_maximum_with_emoji_is_saved_and_parallel_saves_never_give_a_server_error()
+    {
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000798", "fuzz-review-max");
+        var u = await LoginPhone("9880000803", "Review Max");
+        var addr = await AddAddress(u, state: "33");
+        await u.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var o = await u.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(o.Status == 201, o.ToString());
+        var sid = o.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET status = 'delivered', delivered_at = UTC_TIMESTAMP(6) WHERE id = @sid", new { sid });
+        var path = "/api/catalog/products/fuzz-review-max/reviews";
+        var e = "\U0001F600";
+        var title = string.Concat(Enumerable.Repeat(e, 120));
+        var body = string.Concat(Enumerable.Repeat(e, 4000));
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => u.Put(path, new { rating = 5, title, body })));
+        Assert.All(results, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.True(results.Any(x => x.Status is 200 or 201), results[0].ToString());
+        var over = await u.Put(path, new { rating = 5, title, body = body + "a" });
+        Assert.Equal(422, over.Status);
+        Assert.True(await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM reviews WHERE user_id = @id", new { id = u.Id }) <= 1);
+    }
 }

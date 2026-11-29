@@ -568,3 +568,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 234: four payout runs at once pay each seller balance once (.NET test; no bug found).
 - Push 235: double tap fixes (.NET). Wishlist, cart add, stock alert and helpful vote no longer give a 500 or a wrong count when the same action runs at once (INSERT IGNORE). 475 passed, single full run.
 - Push 236: .NET counted an emoji as 2 characters in length limits, so a value at the limit with emoji was refused (Python counts 1). Fixed in the model checks and query checks. 476 passed, single full run. Python exact-max test added too (no bug).
+- Push 237: .NET saving the same review twice at once gave a 500 (duplicate key); now the second save updates it. Max-size emoji review (120 + 4000) test. 477 passed, single full run.

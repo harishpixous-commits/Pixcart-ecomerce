@@ -1,3 +1,4 @@
+using MySqlConnector;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using BAL.Interface;
@@ -193,7 +194,18 @@ public partial class ReviewBAL(
         if (media.Count == 0) r.MediaStatus = "published";
         else if (mediaChanged) r.MediaStatus = rcfg.Bool("media_need_approval") ? "pending" : "published";
         r.UpdatedAt = now;
-        if (existing is null) await reviews.InsertAsync(r);
+        if (existing is null)
+        {
+            try { await reviews.InsertAsync(r); }
+            catch (MySqlException exc) when (exc.Number == 1062)
+            {
+                // The same person saved the same review twice at once: the other request won, so this one updates it.
+                var winner = await reviews.MineAsync(p.Id, user.Id);
+                if (winner is null) throw;
+                r.Id = winner.Id;
+                await reviews.UpdateAsync(r);
+            }
+        }
         else await reviews.UpdateAsync(r);
         await reviews.RefreshRatingsAsync(p.Id);
         await using (var tx = await db.BeginAsync()) { if (await LoyaltyPoints.AwardReviewAsync(tx, r.Id) > 0) await tx.CommitAsync(); }  // review bonus points (off unless set in Admin → Growth → Loyalty)
