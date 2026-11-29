@@ -516,6 +516,7 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         var oid = Guid.Parse(o.Json["order"]!["id"]!.GetValue<string>());
         const string digits = "(SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9)";
         await ApiFactory.DbExecAsync("CREATE TABLE tmp_nums AS SELECT 1 + a.d + b.d*10 + c.d*100 + e.d*1000 AS g FROM " + digits + " a, " + digits + " b, " + digits + " c, " + digits + " e");
+        await ApiFactory.DbExecAsync("UPDATE products SET price_from = 100000, mrp_from = 200000, in_stock = 1 WHERE id = @productId", new { productId });
         await Clone("products", "src.id = @productId AND t.g <= 3000", new { productId }, "tmp_nums t", new() { ["slug"] = "CONCAT(src.slug, '-', t.g)", ["title"] = "CONCAT(src.title, ' ', t.g)" });
         await ApiFactory.DbExecAsync("CREATE TABLE tmp_om AS SELECT o.id old_id, UUID() new_id, t.g FROM orders o, tmp_nums t WHERE o.id = @oid AND t.g <= 2000", new { oid });
         var oc = await ApiFactory.DbQueryAsync<string>("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'orders' AND extra NOT LIKE '%GENERATED%' ORDER BY ordinal_position");
@@ -536,6 +537,34 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
             if (sw.ElapsedMilliseconds > 1000) slow.Add($"{path} {sw.ElapsedMilliseconds}ms");
         }
         await ApiFactory.DbExecAsync("DROP TABLE tmp_nums"); await ApiFactory.DbExecAsync("DROP TABLE tmp_om");
+        Assert.True(slow.Count == 0, string.Join("; ", slow));
+    }
+
+    [Fact]
+    public async Task Reviews_stay_fast_with_thousands_on_one_product()
+    {
+        var admin = await Admin();
+        var (_, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000392", "review-shirt");
+        await ApiFactory.DbExecAsync("UPDATE products SET price_from = 100000, mrp_from = 200000, in_stock = 1 WHERE id = @productId", new { productId });
+        const string digits = "(SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9)";
+        var nums = $"(SELECT 1 + a.d + b.d*10 + c.d*100 + e.d*1000 AS g FROM {digits} a, {digits} b, {digits} c, {digits} e) t WHERE t.g <= 4000";
+        await ApiFactory.DbExecAsync($"INSERT INTO users (id, phone, name, is_admin, is_active, admin_role, totp_enabled, marketing_opt_in, ui_prefs, created_at, updated_at) SELECT UUID(), CONCAT('6', LPAD(t.g, 9, '0')), CONCAT('Reviewer ', t.g), 0, 1, '', 0, 0, CAST('{{}}' AS JSON), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM {nums}");
+        await ApiFactory.DbExecAsync("INSERT INTO reviews (id, product_id, user_id, sub_order_id, verified, rating, title, body, status, media, media_status, seller_reply, helpful_count, report_count, created_at, updated_at) " +
+            "SELECT UUID(), @productId, u.id, NULL, 0, 1 + (u.rn % 5), 'Title', REPEAT('good ', 60), IF(u.rn % 10 = 0, 'pending', 'published'), CAST('[]' AS JSON), 'published', '', 0, 0, DATE_SUB(UTC_TIMESTAMP(6), INTERVAL u.rn MINUTE), UTC_TIMESTAMP(6) " +
+            "FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY id) rn FROM users WHERE phone LIKE '6%') u", new { productId });
+        var slug = await ApiFactory.DbScalarAsync<string>("SELECT slug FROM products WHERE id = @productId", new { productId });
+        var seller = await LoginPhone("9400000392", "Kovai Owner");
+        var anon = await LoginPhone("9620000392", "Reader");
+        var slow = new List<string>();
+        foreach (var (who, path) in new (Api, string)[] { (anon, $"/api/catalog/products/{slug}/reviews"), (anon, $"/api/catalog/products/{slug}/reviews?page=100&sort=helpful"), (anon, $"/api/catalog/products/{slug}"),
+            (admin, "/api/admin/reviews"), (admin, "/api/admin/reviews?status=pending"), (seller, "/api/seller/reviews") })
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var r = await who.Get(path);
+            sw.Stop();
+            Assert.True(r.Status == 200, path + " " + r.ToString());
+            if (sw.ElapsedMilliseconds > 1000) slow.Add($"{path} {sw.ElapsedMilliseconds}ms");
+        }
         Assert.True(slow.Count == 0, string.Join("; ", slow));
     }
 }
