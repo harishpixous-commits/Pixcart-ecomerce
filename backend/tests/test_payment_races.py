@@ -82,3 +82,34 @@ async def test_paying_and_cancelling_at_the_same_moment_never_keeps_money_withou
         assert len(refunds) == 1 and refunds[0].amount_paise == order["grand_total"], ([(x.amount_paise, x.status) for x in refunds], got["status"])
     if not cancelled:
         assert not refunds
+
+
+async def test_delivering_and_cancelling_a_shipped_package_at_once_ends_in_one_state(client, admin, categories):
+    from app.models import SubOrder, Variant
+    tn, ka, shirt, cable = await marketplace(client, admin, categories)
+    vid = cable["variants"][0]["id"]
+    buyer = await login_phone(client, "9300000073")
+    addr = await add_address(buyer, state="33")
+    async with SessionLocal() as s:
+        stock0 = (await s.execute(select(Variant.stock).where(Variant.id == vid))).scalar_one()
+    await buyer.post("/api/cart/items", {"variant_id": vid, "qty": 1})
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()})
+    assert r.status_code == 201, r.text
+    order = r.json()["order"]
+    sub_id = (await buyer.get(f"/api/orders/{order['id']}")).json()["sub_orders"][0]["id"]
+    async with SessionLocal() as s:
+        sub = await s.get(SubOrder, sub_id)
+        sub.status = "shipped"
+        await s.commit()
+    res = await asyncio.gather(*[
+        admin.post(f"/api/admin/sub-orders/{sub_id}/deliver"),
+        admin.post(f"/api/admin/sub-orders/{sub_id}/cancel", {"reason": "Returned to origin"}),
+        admin.post(f"/api/admin/sub-orders/{sub_id}/deliver"),
+        admin.post(f"/api/admin/sub-orders/{sub_id}/cancel", {"reason": "Returned to origin"}),
+    ])
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:100]) for x in res]
+    async with SessionLocal() as s:
+        sub = await s.get(SubOrder, sub_id, populate_existing=True)
+        stock = (await s.execute(select(Variant.stock).where(Variant.id == vid))).scalar_one()
+    assert sub.status in ("delivered", "cancelled")
+    assert stock == (stock0 if sub.status == "cancelled" else stock0 - 1), (sub.status, stock0, stock)
