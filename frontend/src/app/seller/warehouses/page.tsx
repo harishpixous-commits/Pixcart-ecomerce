@@ -6,8 +6,8 @@ import { Button, ErrorNote, Field, Modal, PageLoader, Pill, Select, TextField, u
 import { api, ApiError, quietly } from "@/lib/api";
 import { STATE_OPTIONS, STATES } from "@/lib/format";
 
-type W = { id: string; code: string; name: string; line1: string; line2: string; city: string; state_code: string; pincode: string; contact_name: string; contact_phone: string; gstin: string; is_default: boolean; is_active: boolean; units: number; skus: number };
-const EMPTY = { code: "", name: "", line1: "", line2: "", city: "", state_code: "33", pincode: "", contact_name: "", contact_phone: "", gstin: "", is_active: true };
+type W = { id: string; code: string; name: string; line1: string; line2: string; city: string; state_code: string; pincode: string; contact_name: string; contact_phone: string; gstin: string; is_default: boolean; is_active: boolean; pickup_enabled?: boolean; pickup_hours?: string; units: number; skus: number };
+const EMPTY = { code: "", name: "", line1: "", line2: "", city: "", state_code: "33", pincode: "", contact_name: "", contact_phone: "", gstin: "", is_active: true, pickup_enabled: false, pickup_hours: "" };
 
 export default function WarehousesPage() {
   const toast = useToast();
@@ -74,6 +74,8 @@ export default function WarehousesPage() {
           <TextField label="Contact person" {...bind("contact_name")} />
           <TextField label="Contact mobile" {...bind("contact_phone")} error={fields.contact_phone} />
           <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" className="accent-peacock" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} /> Ship orders from this warehouse</label>
+          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" className="accent-peacock" checked={f.pickup_enabled} onChange={(e) => setF({ ...f, pickup_enabled: e.target.checked })} data-testid="wh-pickup" /> Customers can collect orders here (store pickup)</label>
+          {f.pickup_enabled && <TextField className="sm:col-span-2" label="Pickup hours" {...bind("pickup_hours")} maxLength={120} hint="For example Mon to Sat, 10 am to 6 pm. Shown to the customer. Only works when the marketplace has store pickup switched on." />}
           <Button type="submit" className="self-start">Save warehouse</Button>
         </form>
       </Modal>

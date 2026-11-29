@@ -35,6 +35,7 @@ export default function SellerOrderDetail() {
   const [rtoOpen, setRtoOpen] = useState(false); // the seller's courier brought the package back (RTO)
   const [rtoNote, setRtoNote] = useState("");
   const [provider, setProvider] = useState("manual");
+  const [handoverCode, setHandoverCode] = useState(""); // store pickup: the code the customer shows at the counter
   useEffect(() => {
     api<{ provider: string }>("/api/seller/shipping").then((r) => setProvider(r.provider)).catch(() => {});
   }, []);
@@ -85,6 +86,8 @@ export default function SellerOrderDetail() {
   // Our own delivery partners carry this order: either it is already with the fleet, or the fleet must take it.
   const fleetOnly = !!f && (f.active || (f.eligible && !f.choice));
   const canHandOver = !!f && f.eligible && !f.active && ["confirmed", "packed"].includes(o.status);
+  const pickup = !!o.is_pickup; // the customer collects it at the pickup point
+  const pickupReady = pickup && !!o.pickup_ready_at;
   return (
     <div className="flex flex-col gap-4">
       <div className="print:hidden">
@@ -95,20 +98,25 @@ export default function SellerOrderDetail() {
           actions={
             <>
               {o.status === "placed" && <Button onClick={() => act("confirm", undefined, "Order confirmed")} loading={busy}>Confirm order</Button>}
-              {canHandOver && (
+              {pickup && !pickupReady && ["confirmed", "packed"].includes(o.status) && (
+                <Button onClick={() => act("ready-for-pickup", undefined, "Ready for pickup. The customer has been told, with their code.")} loading={busy} data-testid="pickup-ready">
+                  <PackageCheck className="h-4 w-4" /> Ready for pickup
+                </Button>
+              )}
+              {canHandOver && !pickup && (
                 <Button onClick={() => act("ready-for-pickup", undefined, "Ready for pickup. A delivery partner is on the way.")} loading={busy} data-testid="ready-for-pickup">
                   <PackageCheck className="h-4 w-4" /> Ready for pickup
                 </Button>
               )}
-              {o.status === "confirmed" && <Button variant={canHandOver ? "secondary" : "primary"} onClick={() => act("pack", undefined, "Marked as packed")} loading={busy}>Mark as packed</Button>}
-              {o.status === "packed" && !fleetOnly && provider === "shiprocket" && <Button variant={canHandOver ? "secondary" : "primary"} onClick={bookCourier} loading={busy}><Truck className="h-4 w-4" /> Book courier pickup</Button>}
-              {o.status === "packed" && !fleetOnly && <Button variant={provider === "shiprocket" || canHandOver ? "secondary" : "primary"} onClick={() => setShipOpen(true)}>{provider === "shiprocket" ? "Ship on my own" : "Add shipping details"}</Button>}
+              {o.status === "confirmed" && !pickup && <Button variant={canHandOver ? "secondary" : "primary"} onClick={() => act("pack", undefined, "Marked as packed")} loading={busy}>Mark as packed</Button>}
+              {o.status === "packed" && !fleetOnly && !pickup && provider === "shiprocket" && <Button variant={canHandOver ? "secondary" : "primary"} onClick={bookCourier} loading={busy}><Truck className="h-4 w-4" /> Book courier pickup</Button>}
+              {o.status === "packed" && !fleetOnly && !pickup && <Button variant={provider === "shiprocket" || canHandOver ? "secondary" : "primary"} onClick={() => setShipOpen(true)}>{provider === "shiprocket" ? "Ship on my own" : "Add shipping details"}</Button>}
               {f?.active && f.choice && o.status === "packed" && !f.partner && (
                 <Button variant="secondary" onClick={() => act("use-courier", undefined, "Taken back from the delivery partners. Ship it by courier.")} loading={busy}><Truck className="h-4 w-4" /> Use courier instead</Button>
               )}
               {o.label_url && <a href={o.label_url} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-4 font-semibold">Shipping label</a>}
               {o.invoice_number && <Button variant="secondary" onClick={() => openPdf(`/api/seller/orders/${o.id}/invoice.pdf`, (m) => toast(m, "error"))}><FileText className="h-4 w-4" /> Invoice {o.invoice_number}</Button>}
-              {o.status === "shipped" && !f?.active && <Button onClick={() => act("deliver", undefined, "Marked as delivered")} loading={busy}>Mark as delivered</Button>}
+              {o.status === "shipped" && !f?.active && !pickup && <Button onClick={() => act("deliver", undefined, "Marked as delivered")} loading={busy}>Mark as delivered</Button>}
               {o.status === "shipped" && o.shipping_provider === "manual" && (
                 <Button variant="secondary" onClick={() => setRtoOpen(true)} data-testid="rto">Returned to me</Button>
               )}
@@ -120,6 +128,24 @@ export default function SellerOrderDetail() {
           }
         />
         <ErrorNote message={error} />
+        {pickup && o.status === "packed" && (
+          <section className="mb-4 rounded-xl bg-white p-4" data-testid="pickup-card">
+            <h2 className="text-lg font-semibold">Store pickup</h2>
+            {pickupReady ? (
+              <>
+                <p className="mt-1 text-sm text-ink-soft">The customer has their code. When they come to the counter, ask for it and enter it here. Do not read it out to them.</p>
+                <div className="mt-3 flex items-end gap-2">
+                  <TextField label="Customer's 6 digit code" value={handoverCode} inputMode="numeric" maxLength={6} onChange={(e) => setHandoverCode(e.target.value.replace(/\D/g, ""))} />
+                  <Button onClick={() => act("handover", { code: handoverCode }, "Handed over. The order is delivered.")} loading={busy} disabled={handoverCode.length !== 6} data-testid="pickup-handover">
+                    <KeyRound className="h-4 w-4" /> Hand over
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="mt-1 text-sm text-ink-soft">The customer will collect this from your pickup point. Pack it, then mark it ready so they get their code.</p>
+            )}
+          </section>
+        )}
         <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
           <section className="self-start rounded-xl bg-white p-4">
             <div className="mb-3 flex items-center justify-between">

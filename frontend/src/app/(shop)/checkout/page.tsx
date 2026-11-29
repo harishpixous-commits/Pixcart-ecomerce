@@ -35,7 +35,9 @@ type Quote = CartView & {
   address?: { instructions: string; lat: number | null; lng: number | null };
   address_id?: string;
 };
-type QuoteBody = { address_id: string; payment_method: PayMethod; coupon_code: string | null; tip_paise: number };
+type QuoteBody = { address_id: string; payment_method: PayMethod; coupon_code: string | null; tip_paise: number; pickup?: Record<string, string> };
+/** Store pickup: which seller packages can be collected, and from where (empty unless Admin switched it on). */
+type PickupPackage = { seller_id: string; seller_name: string; can_pick_up: boolean; points: { warehouse_id: string; name: string; line1: string; line2: string; city: string; pincode: string; hours: string; contact_phone: string }[]; items: { title: string; qty: number }[] };
 type QuoteResult = { ok: true; quote: Quote } | { ok: false; error: unknown };
 
 function newIdempotencyKey() {
@@ -44,7 +46,7 @@ function newIdempotencyKey() {
 
 /** What a quote was worked out for. The bill on screen is current when its key matches the choices on screen. */
 function quoteKey(body: QuoteBody, cartCount: number): string {
-  return [body.address_id, body.payment_method, body.coupon_code ?? "", body.tip_paise, cartCount].join("|");
+  return [body.address_id, body.payment_method, body.coupon_code ?? "", body.tip_paise, cartCount, JSON.stringify(body.pickup ?? {})].join("|");
 }
 
 function scrollToSection(id: string, focusSelector?: string) {
@@ -96,6 +98,8 @@ export default function CheckoutPage() {
   const [done, setDone] = useState(false); // the order exists; the page is on its way out
   // One key per checkout visit: a double tap or a retry after a network error cannot create two orders.
   const [idempotencyKey] = useState(newIdempotencyKey);
+  const [pickup, setPickup] = useState<Record<string, string>>({}); // seller id -> warehouse id the shopper will collect from
+  const [pickupPackages, setPickupPackages] = useState<PickupPackage[]>([]);
   const [trackQuote] = useState(latestOnly);
   const [trackRelated] = useState(latestOnly);
 
@@ -147,9 +151,20 @@ export default function CheckoutPage() {
   // Adding a product from "Did you forget?" changes cartCount, so the bill is worked out again.
   useEffect(() => {
     if (!addressId || done) return;
-    const body: QuoteBody = { address_id: addressId, payment_method: method, coupon_code: coupon, tip_paise: tip };
+    const body: QuoteBody = { address_id: addressId, payment_method: method, coupon_code: coupon, tip_paise: tip, ...(Object.keys(pickup).length ? { pickup } : {}) };
     runQuote(body, quoteKey(body, cartCount));
-  }, [addressId, method, coupon, tip, cartCount, done, runQuote]);
+  }, [addressId, method, coupon, tip, cartCount, pickup, done, runQuote]);
+
+  // Store pickup points for the packages in the cart. A choice that is no longer offered is dropped, never sent.
+  useEffect(() => {
+    if (!user) return;
+    api<{ enabled: boolean; packages: PickupPackage[] }>("/api/checkout/pickup-options")
+      .then((r) => {
+        setPickupPackages(r.enabled ? r.packages.filter((p) => p.can_pick_up) : []);
+        setPickup((cur) => Object.fromEntries(Object.entries(cur).filter(([seller, wh]) => r.packages.some((p) => p.seller_id === seller && p.points.some((x) => x.warehouse_id === wh)))));
+      })
+      .catch(() => setPickupPackages([]));
+  }, [user, cartCount]);
 
   useEffect(() => {
     if (user && site.features.coupons) api<{ items: OfferCoupon[] }>("/api/checkout/coupons").then((r) => setOffers(r.items)).catch(() => {});
@@ -198,7 +213,7 @@ export default function CheckoutPage() {
 
   const opts = quote?.checkout;
   const summary = quote?.summary;
-  const request: QuoteBody | null = addressId ? { address_id: addressId, payment_method: method, coupon_code: coupon, tip_paise: tip } : null;
+  const request: QuoteBody | null = addressId ? { address_id: addressId, payment_method: method, coupon_code: coupon, tip_paise: tip, ...(Object.keys(pickup).length ? { pickup } : {}) } : null;
   const currentKey = request ? quoteKey(request, cartCount) : null;
   const quoting = !!currentKey && !done && currentKey !== settledKey;
 
@@ -252,6 +267,7 @@ export default function CheckoutPage() {
           expected_total: quote.summary.grand_total,
           coupon_code: quote.coupon && !quote.coupon.error ? quote.coupon.code : null,
           tip_paise: quote.summary.tip ?? 0,
+          ...(Object.keys(pickup).length ? { pickup } : {}),
           buyer_gstin: withBiz ? gstin.trim() : "",
           buyer_business: withBiz ? business.trim() : "",
           instructions,
@@ -321,6 +337,32 @@ export default function CheckoutPage() {
               save={saveNote}
               onSave={setSaveNote}
             />
+          )}
+
+          {pickupPackages.length > 0 && addressId && !adding && (
+            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5 sm:p-5" data-testid="checkout-pickup">
+              <h2 className="text-lg font-semibold">Pick up or deliver</h2>
+              <p className="mt-1 text-sm text-ink-soft">Some sellers let you collect your order from their store. Collecting has no delivery fee.</p>
+              {pickupPackages.map((p) => (
+                <fieldset key={p.seller_id} className="mt-3 border-t border-line pt-3">
+                  <legend className="text-sm font-semibold">{p.seller_name}</legend>
+                  <label className="flex items-start gap-2 py-1 text-sm">
+                    <input type="radio" name={`pickup-${p.seller_id}`} checked={!pickup[p.seller_id]} onChange={() => setPickup(({ [p.seller_id]: _drop, ...rest }) => rest)} />
+                    <span>Deliver to my address</span>
+                  </label>
+                  {p.points.map((pt) => (
+                    <label key={pt.warehouse_id} className="flex items-start gap-2 py-1 text-sm">
+                      <input type="radio" name={`pickup-${p.seller_id}`} checked={pickup[p.seller_id] === pt.warehouse_id} onChange={() => setPickup((cur) => ({ ...cur, [p.seller_id]: pt.warehouse_id }))} data-testid="pickup-point" />
+                      <span>
+                        <span className="font-medium">Collect from {pt.name}</span>
+                        <span className="block text-ink-soft">{[pt.line1, pt.line2, pt.city, pt.pincode].filter(Boolean).join(", ")}</span>
+                        {pt.hours && <span className="block text-ink-soft">Open: {pt.hours}</span>}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
+            </section>
           )}
 
           {quote ? <ItemsReview groups={quote.groups} itemCount={quote.summary.item_count} /> : addressId ? <ReviewSkeleton /> : null}

@@ -386,6 +386,9 @@ export interface SubOrderView {
   cancel_reason: string;
   cancelled_by: string;
   can_cancel: boolean;
+  is_pickup?: boolean;
+  /** store pickup: where and when to collect; code only once the seller marked it ready */
+  pickup?: { name: string; line1: string; line2: string; city: string; pincode: string; hours: string; contact_phone: string; ready_at: string | null; code: string } | null;
   /** paid online: what cancelling this package refunds now (0 when nothing would be refunded) */
   refund_if_cancelled?: Paise;
   items: OrderItem[];
@@ -629,6 +632,9 @@ export interface SellerOrder {
   cod_to_collect?: Paise;
   /** manual (the seller's own courier), shiprocket or fleet (our delivery partners) */
   shipping_provider?: string;
+  /** store pickup: the customer collects it at the pickup point (no courier, no delivery partner) */
+  is_pickup?: boolean;
+  pickup_ready_at?: string | null;
   ship_to_city: string;
   ship_to_pincode: string;
   courier_name: string;
