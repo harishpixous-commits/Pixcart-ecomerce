@@ -578,3 +578,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 247: seller bulk edit overlapping in opposite id order deadlocked (500); versions now locked in one fixed order.
 - Push 248: seller CSV bulk edit uploads overlapping in opposite row order deadlocked (500); versions now locked in one fixed order.
 - Push 249: .NET loyalty redeem race (4 coupons from 300 points) fixed by locking the user row; expiry job now locks order before packages (a cancel at the same time could deadlock).
+- Push 250: unconfirmed-order auto-cancel sweep vs customer cancels at once deadlocked (500); sweep now takes one transaction per package, order row first.

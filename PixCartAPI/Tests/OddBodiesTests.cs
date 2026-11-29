@@ -744,4 +744,34 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         var stocks = await ApiFactory.DbQueryAsync<int>("SELECT stock FROM variants WHERE product_id = @productId", new { productId });
         Assert.All(stocks, st => Assert.Equal(25, st));
     }
+
+    [Fact]
+    public async Task Unconfirmed_sweep_run_by_several_workers_and_customer_cancels_at_once_never_fail_and_give_stock_back_once()
+    {
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000814", "unconfirmed-race");
+        var buyers = new List<(Api B, string OrderId)>();
+        for (var n = 0; n < 5; n++)
+        {
+            var b = await LoginPhone("96200008" + (20 + n), "Sweep Buyer " + n);
+            var addr = await AddAddress(b, state: "33");
+            await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+            var r = await b.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+            Assert.True(r.Status == 201, r.ToString());
+            buyers.Add((b, r.Json["order"]!["id"]!.GetValue<string>()));
+        }
+        var before = await ApiFactory.DbScalarAsync<long>("SELECT stock FROM variants WHERE id = @variantId", new { variantId });
+        Assert.Equal(5, 10 - before);
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET created_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 80 HOUR) WHERE order_id IN (SELECT id FROM orders WHERE user_id IN (SELECT id FROM users WHERE phone LIKE '96200008%'))");
+        async Task<string> Sweep()
+        {
+            try { using var scope = Factory.Services.CreateScope(); await scope.ServiceProvider.GetRequiredService<BAL.Interface.IOrdersBAL>().CancelUnconfirmedAsync(); return "ok"; }
+            catch (Exception e) { return e.Message; }
+        }
+        var tasks = new List<Task<string>> { Sweep(), Sweep(), Sweep() };
+        tasks.AddRange(buyers.Select(x => x.B.Post($"/api/orders/{x.OrderId}/cancel", new { reason = "Changed my mind" }).ContinueWith(t => t.Result.Status >= 500 ? t.Result.ToString() : "ok")));
+        var all = await Task.WhenAll(tasks);
+        Assert.All(all, x => Assert.Equal("ok", x));
+        Assert.Equal(10, await ApiFactory.DbScalarAsync<long>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }));
+        _ = productId;
+    }
 }

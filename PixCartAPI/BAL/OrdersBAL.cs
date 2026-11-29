@@ -1831,14 +1831,20 @@ public class OrdersBAL(
         var hours = (await platform.GetAsync()).Long("auto_cancel_unconfirmed_hours");
         if (hours == 0) return 0;
         var cutoff = DateTimeFunctions.UtcNow() - TimeSpan.FromHours(hours);
-        await using var uow = await db.BeginAsync();
         var n = 0;
-        foreach (var sub in await orders.UnconfirmedForUpdateAsync(cutoff, uow))
+        IReadOnlyList<(Guid Id, Guid OrderId)> candidates;
+        await using (var scan = await db.BeginAsync()) candidates = (await orders.UnconfirmedIdsAsync(cutoff, scan)).ToList();
+        // One transaction per package: a sweep that kept one stock row locked while waiting for the next order could deadlock with a customer cancel.
+        // Inside each: order first, then its package (the order every cancel and payment takes them in), the package read again under the lock.
+        foreach (var (subId, orderId) in candidates)
         {
+            await using var uow = await db.BeginAsync();
+            await orders.OrderForUpdateAsync(orderId, uow);
+            if (await orders.SubForUpdateAsync(subId, uow) is not { Status: "placed" } sub) continue;
             await CancelSubOrderAsync(sub, "system", "The seller did not confirm the order in time", uow);
+            await uow.CommitAsync();
             n++;
         }
-        await uow.CommitAsync();
         return n;
     }
 }
