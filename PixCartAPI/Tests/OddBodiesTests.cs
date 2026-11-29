@@ -774,4 +774,32 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(10, await ApiFactory.DbScalarAsync<long>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }));
         _ = productId;
     }
+
+    [Fact]
+    public async Task Deal_sync_ending_deals_while_orders_are_placed_never_fails_with_a_server_error()
+    {
+        var (variantId, productId, sellerId) = await CheckoutRulesTests.ShirtInStock("9400000815", "deal-sync-race");
+        await ApiFactory.DbExecAsync(
+            "INSERT INTO deals (id, seller_id, product_id, variant_id, kind, deal_price_paise, regular_price_paise, starts_at, ends_at, sold_qty, status, note) " +
+            "VALUES (@id, @sellerId, @productId, @variantId, 'lightning', 100000, 200000, @s, @e, 0, 'active', '')",
+            new { id = Guid.NewGuid(), sellerId, productId, variantId, s = DateTime.UtcNow.AddHours(-2), e = DateTime.UtcNow.AddMinutes(-1) });
+        var buyers = new List<(Api B, string Addr)>();
+        for (var n = 0; n < 6; n++)
+        {
+            var b = await LoginPhone("96200008" + (30 + n), "Deal Buyer " + n);
+            var addr = await AddAddress(b, state: "33");
+            await b.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+            buyers.Add((b, addr));
+        }
+        async Task<string> Sync()
+        {
+            try { using var scope = Factory.Services.CreateScope(); await scope.ServiceProvider.GetRequiredService<BAL.Interface.IDealSync>().SyncAsync(true); return "ok"; }
+            catch (Exception e) { return e.Message; }
+        }
+        var tasks = new List<Task<string>> { Sync(), Sync(), Sync() };
+        tasks.AddRange(buyers.Select(x => x.B.Post("/api/orders", new { address_id = x.Addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") }).ContinueWith(t => t.Result.Status >= 500 ? t.Result.ToString() : "ok")));
+        var all = await Task.WhenAll(tasks);
+        Assert.All(all, x => Assert.Equal("ok", x));
+        Assert.Equal("ended", await ApiFactory.DbScalarAsync<string>("SELECT status FROM deals WHERE variant_id = @variantId", new { variantId }));
+    }
 }
