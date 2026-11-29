@@ -178,6 +178,7 @@ async def update_address(address_id: uuid.UUID, body: AddressIn, user: CurrentUs
 
 @router.delete("/{address_id}")
 async def delete_address(address_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> dict:
+    await _one_at_a_time(session, user.id)  # same queue as create and edit: the new default is picked while nobody else changes addresses
     a = await get_owned_address(session, user.id, address_id)
     # Soft delete: past orders keep their own snapshot, but the row stays for audit.
     a.is_deleted = True
