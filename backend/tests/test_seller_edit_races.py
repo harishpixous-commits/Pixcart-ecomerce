@@ -89,3 +89,29 @@ async def test_redeeming_points_five_times_at_once_never_spends_more_than_the_ba
     assert len(ok) == 3, [(x.status_code, x.text[:80]) for x in res]
     assert len({x.json()["code"] for x in ok}) == 3
     assert (await buyer.get("/api/loyalty")).json()["balance"] == 0
+
+
+async def test_overlapping_bulk_stock_edits_in_opposite_order_never_deadlock(client, admin, categories):
+    from sqlalchemy import select as _select
+
+    from tests.test_promotions import setup
+
+    tn, _ka, shirt, _ = await setup(client, admin, categories)
+    vid0 = uuid.UUID(shirt["variants"][0]["id"])
+    ids = [vid0]
+    async with SessionLocal() as s:
+        base = (await s.execute(_select(Variant).where(Variant.id == vid0))).scalar_one()
+        cols = {c.key: getattr(base, c.key) for c in Variant.__table__.columns}
+        for n in range(1, 6):
+            new = dict(cols, id=uuid.uuid4(), sku=f"BULK-RACE-{n}")
+            s.add(Variant(**new))
+            ids.append(new["id"])
+        await s.commit()
+    fwd, rev = [str(i) for i in ids], [str(i) for i in reversed(ids)]
+    calls = [tn.post("/api/seller/variants/bulk-edit", {"variant_ids": fwd if n % 2 else rev, "action": "stock_add", "value": 1, "dry_run": False}) for n in range(10)]
+    res = await asyncio.gather(*calls)
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:150]) for x in res]
+    ok = sum(1 for x in res if x.status_code == 200)
+    async with SessionLocal() as s:
+        stocks = [v.stock for v in (await s.execute(_select(Variant).where(Variant.id.in_(ids)))).scalars()]
+    assert len(set(stocks)) == 1 and stocks[0] == 10 + ok
