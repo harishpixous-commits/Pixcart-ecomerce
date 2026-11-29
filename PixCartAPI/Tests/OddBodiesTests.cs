@@ -1070,4 +1070,16 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
         Assert.Equal(1, res.Count(x => x.Status == 200));
     }
+
+    [Fact]
+    public async Task Registering_as_a_partner_five_times_at_once_gives_one_partner()
+    {
+        var admin = await Admin();
+        Assert.Equal(200, (await admin.Put("/api/admin/delivery/settings", new { enabled = true, registration_open = true })).Status);
+        var rider = await LoginPhone("9770001301", "Double Tap Rider");
+        var res = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => rider.Post("/api/delivery/register", new { name = "Double Tap Rider", city = "Coimbatore", address = "12 Gandhi Road", vehicle_type = "bike", vehicle_no = "tn 38 ab 1234", license_no = "TN38 20190012345", id_proof_type = "aadhaar", id_proof_no = "234567890123" })));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, res.Count(x => x.Status == 201));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM delivery_boys WHERE phone = '9770001301'"));
+    }
 }
