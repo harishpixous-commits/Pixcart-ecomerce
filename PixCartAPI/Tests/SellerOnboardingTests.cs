@@ -105,4 +105,17 @@ public class SellerOnboardingTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(0,await ApiFactory.DbScalarAsync<long>("SELECT COUNT(*) FROM seller_documents"));
     }
 
+
+    [Fact]
+    public async Task Registering_and_uploading_twice_at_once_gives_one_seller_and_one_document()
+    {
+        var u = await LoginPhone("9770001101", "Double Click");
+        var res = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => u.Post("/api/seller/register", new { display_name = "Double Click Store" })));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Contains(res, x => x.Status == 201);
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM sellers WHERE display_name = 'Double Click Store'"));
+        var ups = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Upload(u, "pan_card")));
+        Assert.All(ups, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM seller_documents WHERE kind = 'pan_card'"));
+    }
 }
