@@ -16,13 +16,17 @@ namespace API.Controllers;
 [ApiController]
 [Route("/api/checkout")]
 [SignedIn]
-public class CheckoutController(ICartBAL cart, IFeesBAL fees, ICouponsBAL coupons, IRateLimitBAL limits, IPlatformSettingsBAL platform, AddressDAL addresses, ICurrentUser current) : ControllerBase
+public class CheckoutController(IPickupBAL pickup, ICartBAL cart, IFeesBAL fees, ICouponsBAL coupons, IRateLimitBAL limits, IPlatformSettingsBAL platform, AddressDAL addresses, ICurrentUser current) : ControllerBase
 {
     public sealed record QuoteIn(
         [param: Required] Guid AddressId,
         [param: RegularExpression("^(cod|online)$")] string PaymentMethod = "online",
         [param: MaxLength(30)] string? CouponCode = null,
         [param: Range(0, 500_000)] int TipPaise = 0);
+
+    /// <summary>Which packages in the cart can be collected from the seller's warehouse (empty while store pickup is off).</summary>
+    [HttpGet("pickup-options")]
+    public async Task<JsonObject> PickupOptions() => await pickup.OptionsAsync((await current.RequireAsync()).Id);
 
     /// <summary>The checkout quote (reference: POST /api/checkout/quote).</summary>
     [HttpPost("quote")]
