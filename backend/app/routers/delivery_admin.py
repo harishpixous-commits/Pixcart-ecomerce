@@ -10,7 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, File, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, or_, select, text
 
 from app.config import settings
 from app.core.deps import SessionDep, audit
@@ -844,6 +844,11 @@ async def _zone_out(session, zones: list[DeliveryZone]) -> list[dict]:
              **stats.get(z.id, {"partners": 0, "approved": 0, "online": 0})} for z in zones]
 
 
+async def _lock_zones(session) -> None:
+    """One zone change at a time, so two requests cannot both pass the pincode and name checks and then both save."""
+    await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": "delivery_zones"})
+
+
 async def _check_overlap(session, pins: list[str], zone_id: uuid.UUID | None) -> None:
     stmt = select(DeliveryZone).where(DeliveryZone.is_active.is_(True))
     if zone_id:
@@ -863,6 +868,7 @@ async def zones(admin: Staff, session: SessionDep) -> list[dict]:
 @router.post("/zones", status_code=201)
 async def create_zone(body: ZoneIn, admin: Staff, session: SessionDep) -> dict:
     pins = _pins(body.pincodes)
+    await _lock_zones(session)
     if body.is_active:
         await _check_overlap(session, pins, None)
     if (await session.execute(select(DeliveryZone.id).where(func.lower(DeliveryZone.name) == body.name.strip().lower()))).first():
@@ -881,6 +887,7 @@ async def update_zone(zone_id: uuid.UUID, body: ZoneIn, admin: Staff, session: S
     if z is None:
         raise NotFound("Zone")
     pins = _pins(body.pincodes)
+    await _lock_zones(session)
     if body.is_active:
         await _check_overlap(session, pins, z.id)
     clash = (await session.execute(select(DeliveryZone.id).where(func.lower(DeliveryZone.name) == body.name.strip().lower(), DeliveryZone.id != z.id))).first()
