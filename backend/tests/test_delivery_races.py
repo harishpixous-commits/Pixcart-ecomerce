@@ -126,3 +126,42 @@ async def test_return_pickup_customer_cancel_and_seller_receive_at_once(client, 
         refunds = (await s.execute(select(func.count()).select_from(Refund).where(Refund.sub_order_id == sid))).scalar_one()
     assert ret.status in ("cancelled", "picked_up", "received")
     assert refunds <= 1
+
+
+async def test_offer_expiry_sweeps_and_partner_accepts_at_once_never_fail(client, admin, categories):
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from app.db import utcnow
+    from app.services import fleet
+
+    zone_id = await make_zone("Chennai Central", "Chennai", CHENNAI)
+    await admin.put("/api/admin/delivery/settings", {"auto_assign": False, "fleet_mode": "zones"})
+    tn, _ka, shirt, _ = await setup(client, admin, categories)
+    jobs = []
+    for i in range(4):
+        rider = await ready_partner(client, admin, f"96000009{i}1", f"Sweep Rider {i}", zone_id, 13.0830, 80.2710)
+        buyer, o = await cod_order(client, shirt, f"96000009{i}2")
+        sub_id = o["sub_orders"][0]["id"]
+        await tn.post(f"/api/seller/orders/{sub_id}/confirm")
+        await tn.post(f"/api/seller/orders/{sub_id}/pack")
+        await tn.post(f"/api/seller/orders/{sub_id}/ready-for-pickup")
+        a = (await admin.post("/api/admin/delivery/assign", {"sub_order_id": sub_id, "partner_id": rider.partner_id})).json()
+        jobs.append((rider, a["id"]))
+    async with SessionLocal() as s:
+        await s.execute(update(DeliveryAssignment).where(DeliveryAssignment.status == "offered").values(expires_at=utcnow() - timedelta(minutes=1)))
+        await s.commit()
+
+    async def sweep():
+        try:
+            async with SessionLocal() as s:
+                await fleet.sweep(s)
+                await s.commit()
+            return "ok"
+        except Exception as exc:  # noqa: BLE001
+            return repr(exc)[:200]
+
+    res = await asyncio.gather(sweep(), sweep(), *[r.post(f"/api/delivery/offers/{aid}/accept") for r, aid in jobs])
+    bad = [x if isinstance(x, str) else (x.status_code, x.text[:150]) for x in res if (x != "ok" if isinstance(x, str) else x.status_code >= 500)]
+    assert not bad, bad
