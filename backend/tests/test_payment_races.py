@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 
 from sqlalchemy import func, select
 
-from app.db import SessionLocal
+from app.db import SessionLocal, utcnow
 from app.models import Payment, Refund
 from tests.conftest import add_address, login_phone
 from tests.test_orders import marketplace
@@ -138,3 +139,32 @@ async def test_seller_confirming_and_customer_cancelling_at_once_ends_in_one_sta
         stock = (await s.execute(select(Variant.stock).where(Variant.id == vid))).scalar_one()
     assert sub.status in ("confirmed", "cancelled"), sub.status
     assert stock == (stock0 if sub.status == "cancelled" else stock0 - 1), (sub.status, stock0, stock)
+
+
+async def test_expiry_job_run_by_several_workers_and_a_cancel_gives_stock_back_once(client, admin, categories, gateway):
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from app.jobs import expire_job
+    from app.models import Order, Variant
+
+    tn, ka, shirt, cable = await marketplace(client, admin, categories)
+    buyer = await login_phone(client, "9300000077")
+    addr = await add_address(buyer)
+    vid = cable["variants"][0]["id"]
+    async with SessionLocal() as s:
+        before = (await s.get(Variant, uuid.UUID(vid))).stock
+    await buyer.post("/api/cart/items", {"variant_id": vid, "qty": 2})
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "online", "idempotency_key": key()})
+    assert r.status_code == 201, r.text
+    order = r.json()["order"]
+    async with SessionLocal() as s:
+        assert (await s.get(Variant, uuid.UUID(vid))).stock == before - 2
+        await s.execute(update(Order).where(Order.id == uuid.UUID(order["id"])).values(payment_expires_at=utcnow() - timedelta(minutes=1)))
+        await s.commit()
+    results = await asyncio.gather(expire_job(), expire_job(), expire_job(), buyer.post(f"/api/orders/{order['id']}/cancel", {"reason": "Changed my mind"}), return_exceptions=True)
+    errors = [x for x in results if isinstance(x, Exception)]
+    assert not errors, errors
+    async with SessionLocal() as s:
+        assert (await s.get(Variant, uuid.UUID(vid))).stock == before

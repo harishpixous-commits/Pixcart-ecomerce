@@ -807,9 +807,11 @@ async def _sync_cod_status(session: AsyncSession, order: Order) -> None:
 
 
 async def cancel_sub_order(session: AsyncSession, sub: SubOrder, *, actor: str, reason: str) -> Refund | None:
+    # the order is locked first and the status read again: two workers (or a worker and the customer) cancelling at once gave the stock back twice
+    order = (await session.execute(select(Order).where(Order.id == sub.order_id).with_for_update())).scalar_one()
+    await session.refresh(sub, ["status"])
     if not can_transition(sub.status, "cancelled"):
         raise Conflict("This order can no longer be cancelled", "not_cancellable")
-    order = (await session.execute(select(Order).where(Order.id == sub.order_id).with_for_update())).scalar_one()
     src = sub.status
     sub.status = "cancelled"
     sub.cancelled_at = utcnow()
