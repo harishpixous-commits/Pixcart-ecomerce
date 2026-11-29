@@ -1093,6 +1093,9 @@ public class OrdersBAL(
     /// <summary>Reference: customer_cancel. Ownership is the caller's check. Returns the refund ids to send after commit.</summary>
     private async Task<List<Guid>> CustomerCancelAsync(Guid orderId, Guid? subOrderId, string reason, IUnitOfWork uow)
     {
+        // Lock the order before its packages, the same order a payment takes them in, so a payment and a cancel at the
+        // same moment queue up instead of deadlocking.
+        await orders.OrderForUpdateAsync(orderId, uow);
         var subs = await orders.SubOrdersForUpdateAsync(orderId, uow);
         var targets = subs.Where(s => subOrderId is null || s.Id == subOrderId).ToList();
         if (subOrderId is not null && targets.Count == 0) throw new NotFoundException("Order part");

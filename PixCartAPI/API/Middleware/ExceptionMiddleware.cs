@@ -20,6 +20,11 @@ public class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddlewa
         {
             await Write(ctx, e.StatusCode, e.Code, e.Message, e.Fields);
         }
+        catch (MySqlConnector.MySqlException e) when (e.Number == 1062)
+        {
+            // Two requests creating the same row at the same moment (a double tap): the second finds it already there.
+            await Write(ctx, 409, "already_done", "That was just done by another request. Please refresh and check.", null);
+        }
         catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
         {
             // the browser went away

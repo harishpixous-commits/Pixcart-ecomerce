@@ -394,4 +394,40 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.DoesNotContain(results, r => r.StartsWith("error") || r == "500");
         if (captured == 1 && subs.All(x => x == "cancelled")) Assert.True(refunds == total, note);
     }
+
+    [Fact]
+    public async Task Delivering_and_cancelling_a_shipped_package_at_once_ends_in_one_state()
+    {
+        var admin = await Admin();
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000802", "fuzz-deliver-cancel");
+        var before = await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @id", new { id = variantId });
+        var u = await LoginPhone("9880000811", "Deliver Cancel Racer");
+        var addr = await AddAddress(u, state: "33");
+        await u.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var o = await u.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(o.Status == 201, o.ToString());
+        var oid = o.Json["order"]!["id"]!.GetValue<string>();
+        var sid = o.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET status = 'shipped' WHERE id = @sid", new { sid });
+        var rs = await Task.WhenAll(
+            admin.Post($"/api/admin/sub-orders/{sid}/deliver", new { }),
+            admin.Post($"/api/admin/sub-orders/{sid}/cancel", new { reason = "Returned to origin" }),
+            admin.Post($"/api/admin/sub-orders/{sid}/deliver", new { }),
+            admin.Post($"/api/admin/sub-orders/{sid}/cancel", new { reason = "Returned to origin" }));
+        Assert.All(rs, x => Assert.True(x.Status < 500, x.ToString()));
+        var status = await ApiFactory.DbScalarAsync<string>("SELECT status FROM sub_orders WHERE id = @sid", new { sid });
+        var stock = await ApiFactory.DbScalarAsync<int>("SELECT stock FROM variants WHERE id = @id", new { id = variantId });
+        Assert.True(status is "delivered" or "cancelled", status);
+        Assert.Equal(status == "cancelled" ? before : before - 1, stock);
+    }
+
+    [Fact]
+    public async Task The_same_coupon_code_created_at_once_makes_one_coupon_and_never_a_server_error()
+    {
+        var admin = await Admin();
+        var rs = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => admin.Post("/api/admin/coupons", new { code = "RACE50", description = "", kind = "flat", value = 5000, min_order_paise = 0, usage_limit = 10 })));
+        Assert.All(rs, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, rs.Count(x => x.Status == 201));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM coupons WHERE code = 'RACE50'"));
+    }
 }
