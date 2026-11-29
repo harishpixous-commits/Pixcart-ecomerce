@@ -74,6 +74,18 @@ DEFAULT_ROLES: dict[str, tuple[str, str, set[str]]] = {
                          {"dashboard", "assistant", "delivery", "orders", "customers", "support"}),
 }
 
+# Named sets of permissions: a shortcut when building a role (like the bundles in the Magic platform). A bundle only
+# selects permissions from the catalogue above; it is not a permission of its own, and the person saving the role must
+# hold every permission in it, as with any other tick.
+BUNDLES: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "order_desk": ("Order desk", "Handle orders, returns, customers and tickets.", ("dashboard", "orders", "customers", "support")),
+    "catalogue_team": ("Catalogue team", "Listings, categories, reviews and sellers.", ("dashboard", "catalog", "sellers")),
+    "finance_team": ("Finance team", "Refunds, payouts and reports.", ("dashboard", "refunds", "payouts", "reports", "audit")),
+    "growth_team": ("Growth team", "Coupons, storefront and the website assistant's articles.", ("dashboard", "marketing", "shop_assistant_kb")),
+    "assistant_user": ("AI assistant user", "Chat, files and voice with the assistant (no changes).", ("dashboard", "assistant", "assistant_files", "assistant_voice")),
+    "administrator": ("Administrator", "Settings, integrations, staff and audit.", ("dashboard", "settings", "integrations", "staff", "audit")),
+}
+
 _TTL = 10.0
 _roles: dict[str, set[str]] = {}
 _names: dict[str, str] = {}

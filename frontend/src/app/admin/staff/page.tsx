@@ -16,6 +16,7 @@ type Staff = {
 };
 type Role = { code: string; name: string; description: string; permissions: string[]; is_locked: boolean; staff_count: number };
 type Perm = { code: string; label: string; group: string; description: string; sensitive: boolean };
+type Bundle = { code: string; name: string; description: string; permissions: string[] };
 type Draft = { code: string | null; name: string; description: string; permissions: string[] };
 
 export default function StaffPage() {
@@ -26,6 +27,7 @@ export default function StaffPage() {
   const [staff, setStaff] = useState<Staff | null>(null);
   const [roles, setRoles] = useState<Role[] | null>(null);
   const [perms, setPerms] = useState<Perm[]>([]);
+  const [bundles, setBundles] = useState<Bundle[]>([]);
   const [adding, setAdding] = useState(false);
   const [f, setF] = useState({ name: "", email: "", role: "", password: "" });
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -37,7 +39,9 @@ export default function StaffPage() {
         api<Staff>("/api/admin/staff"),
         api<{ items: Role[] }>("/api/admin/roles"),
         api<{ items: Perm[] }>("/api/admin/permissions"),
-      ]).then(([s, r, p]) => {
+        api<{ items: Bundle[] }>("/api/admin/permission-bundles"),
+      ]).then(([s, r, p, b]) => {
+        setBundles(b.items);
         setStaff(s);
         setRoles(r.items);
         setPerms(p.items);
@@ -195,10 +199,24 @@ export default function StaffPage() {
               )}
             </div>
             <Field label="What this role is for" htmlFor="rdesc"><Textarea id="rdesc" rows={2} maxLength={300} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>
+            {bundles.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-ink-faint">Add a bundle:</span>
+                {bundles.map((b) => (
+                  <button key={b.code} type="button" title={b.description} className="rounded-full border border-line px-3 py-1 hover:bg-mist"
+                    onClick={() => setDraft({ ...draft, permissions: [...new Set([...draft.permissions, ...b.permissions.filter((c) => me?.is_owner || mine.has(c))])] })}>{b.name}</button>
+                ))}
+              </div>
+            )}
             <div className="grid gap-x-6 gap-y-1 md:grid-cols-2">
               {groups.map(([group, items]) => (
                 <fieldset key={group} className="mt-2">
                   <legend className="text-xs font-semibold uppercase tracking-wide text-ink-faint">{group}</legend>
+                  <button type="button" className="mb-1 text-xs text-peacock underline" onClick={() => {
+                    const ok = items.filter((p) => (me?.is_owner || mine.has(p.code)) && p.code !== "dashboard").map((p) => p.code);
+                    const all = ok.every((c) => draft.permissions.includes(c));
+                    setDraft({ ...draft, permissions: all ? draft.permissions.filter((c) => !ok.includes(c)) : [...new Set([...draft.permissions, ...ok])] });
+                  }}>Select or clear all</button>
                   {items.map((p) => {
                     const blocked = !me?.is_owner && !mine.has(p.code);
                     return (

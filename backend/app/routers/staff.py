@@ -17,7 +17,7 @@ from sqlalchemy import func, select, update
 
 from app.core.deps import SessionDep, audit
 from app.core.errors import ApiError, Conflict, Forbidden, NotFound
-from app.core.permissions import CATALOG, OWNER, PERMISSIONS, Perm, invalidate, load_roles, permissions_for, role_code
+from app.core.permissions import BUNDLES, CATALOG, OWNER, PERMISSIONS, Perm, invalidate, load_roles, permissions_for, role_code
 from app.core.security import hash_password
 from app.db import utcnow
 from app.models import AdminRole, RefreshSession, User
@@ -71,6 +71,12 @@ async def permission_catalog(admin: Perm("staff")) -> dict:
     return {"items": [{"code": p.code, "label": p.label, "group": p.group, "description": p.description, "sensitive": p.sensitive} for p in CATALOG]}
 
 
+@router.get("/permission-bundles")
+async def permission_bundles(admin: Perm("staff")) -> dict:
+    """Named sets of permissions to start a role from (the shortcut buttons in the role editor)."""
+    return {"items": [{"code": c, "name": n, "description": d, "permissions": [p for p in PERMISSIONS if p in set(perms)]} for c, (n, d, perms) in BUNDLES.items()]}
+
+
 @router.get("/roles")
 async def list_roles(admin: Perm("staff"), session: SessionDep) -> dict:
     counts = await _role_counts(session)
@@ -82,6 +88,14 @@ class RoleIn(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     description: str = Field(default="", max_length=300)
     permissions: list[str] = Field(default_factory=list, max_length=len(PERMISSIONS))
+    bundles: list[str] = Field(default_factory=list, max_length=len(BUNDLES))  # add every permission of these bundles
+
+
+def _with_bundles(body: "RoleIn") -> list[str]:
+    unknown = [b for b in body.bundles if b not in BUNDLES]
+    if unknown:
+        raise ApiError(f"Unknown bundle: {', '.join(unknown)}", "unknown_bundle")
+    return [*body.permissions, *(p for b in body.bundles for p in BUNDLES[b][2])]
 
 
 def _clean_permissions(admin: User, wanted: list[str]) -> list[str]:
@@ -104,7 +118,7 @@ def _slug(name: str) -> str:
 
 @router.post("/roles", status_code=201)
 async def create_role(body: RoleIn, admin: Perm("staff"), session: SessionDep) -> dict:
-    perms = _clean_permissions(admin, body.permissions)
+    perms = _clean_permissions(admin, _with_bundles(body))
     name = " ".join(body.name.split())
     if (await session.execute(select(AdminRole.code).where(func.lower(AdminRole.name) == name.lower()))).first():
         raise Conflict("A role with this name already exists", "role_exists")
@@ -127,7 +141,7 @@ async def update_role(code: str, body: RoleIn, admin: Perm("staff"), session: Se
         raise Conflict("The owner role always has every permission and cannot be edited", "role_locked")
     if role_code(admin) == code and not _is_owner(admin):
         raise Forbidden("You cannot change your own role's permissions")
-    perms = _clean_permissions(admin, body.permissions)
+    perms = _clean_permissions(admin, _with_bundles(body))
     name = " ".join(body.name.split())
     clash = (await session.execute(select(AdminRole.code).where(func.lower(AdminRole.name) == name.lower(), AdminRole.code != code))).first()
     if clash:
