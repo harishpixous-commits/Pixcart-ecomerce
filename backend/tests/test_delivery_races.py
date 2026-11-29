@@ -57,3 +57,30 @@ async def test_fleet_double_taps_give_one_accept_one_delivery_one_payout(client,
     assert sum(x.json().get("created", 0) for x in gens if x.status_code == 200) == 1, [x.text[:100] for x in gens]
     pays = (await admin.get("/api/admin/delivery/payouts")).json()
     assert len(pays["items"]) == 1 and pays["pending_total"] == 3000
+
+
+async def test_partner_fail_trip_cancel_package_cancel_and_deliver_at_once(client, admin, categories):
+    zone_id = await make_zone("Chennai Central", "Chennai", CHENNAI)
+    await admin.put("/api/admin/delivery/settings", {"auto_assign": False, "fleet_mode": "zones"})
+    tn, ka, shirt, _ = await setup(client, admin, categories)
+    rider = await ready_partner(client, admin, "9600000811", "Race Rider Two", zone_id, 13.0830, 80.2710)
+    buyer, o = await cod_order(client, shirt, "9600000812")
+    sub_id = o["sub_orders"][0]["id"]
+    assert (await tn.post(f"/api/seller/orders/{sub_id}/confirm")).status_code == 200
+    await tn.post(f"/api/seller/orders/{sub_id}/pack")
+    code = (await tn.post(f"/api/seller/orders/{sub_id}/ready-for-pickup")).json()["fleet"]["pickup_code"]
+    a = (await admin.post("/api/admin/delivery/assign", {"sub_order_id": sub_id, "partner_id": rider.partner_id})).json()
+    aid = a["id"]
+    assert (await rider.post(f"/api/delivery/offers/{aid}/accept")).status_code == 200
+    trip = f"/api/delivery/trips/{aid}"
+    await rider.post(f"{trip}/status", {"to": "at_store", "lat": 13.0827, "lng": 80.2707})
+    assert (await rider.post(f"{trip}/status", {"to": "picked", "code": code, "lat": 13.0827, "lng": 80.2707})).status_code == 200
+    await rider.post(f"{trip}/status", {"to": "on_the_way"})
+    res = await asyncio.gather(
+        rider.post(f"{trip}/fail", {"reason": "not_available", "note": "Nobody opened"}),
+        rider.post(f"{trip}/fail", {"reason": "not_available", "note": "Nobody opened"}),
+        admin.post(f"/api/admin/delivery/assignments/{aid}/cancel", {"reason": "Partner unreachable"}),
+        admin.post(f"/api/admin/sub-orders/{sub_id}/cancel", {"reason": "Customer asked to cancel"}),
+        admin.post(f"/api/admin/sub-orders/{sub_id}/deliver"),
+    )
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:120]) for x in res]
