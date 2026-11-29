@@ -1,6 +1,7 @@
 """Own delivery fleet: delivery partners, zones, assignment, the delivery pipeline, OTPs, proof, earnings and payouts."""
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -736,3 +737,29 @@ async def test_partner_and_seller_routes_never_server_error_on_odd_bodies_or_hug
                     if r.status_code >= 500: bad.append((m, path, r.status_code, str(body)[:40]))
     assert n > 100, n
     assert not bad, bad[:40]
+
+
+async def test_upload_routes_never_server_error_on_empty_garbage_or_big_files(client, admin, categories):
+    import os
+    from app.main import app
+    from tests.conftest import make_seller
+    seller = await make_seller(client, admin, "9880000141", name="Upload Seller", pan="UPLDS1234U")
+    spec = app.openapi()
+    routes = []
+    for path, ops in spec["paths"].items():
+        for m, op in ops.items():
+            if m in ("post", "put", "patch") and "multipart/form-data" in op.get("requestBody", {}).get("content", {}) and not any(x in path for x in ("backup", "restore")):
+                routes.append((m, path))
+    assert len(routes) > 5
+    junk = os.urandom(2048)
+    bad = []
+    n = 0
+    for who in (admin, seller):
+        for m, path in routes:
+            url = re.sub(r"\{[^}]+\}", "00000000-0000-0000-0000-000000000000", path)
+            for data, ctype, name in ((b"", "image/png", "a.png"), (junk, "image/png", "a.png"), (junk, "application/pdf", "../../a.pdf"), (junk, "text/csv", "a.csv"), (bytes(3_000_000), "application/octet-stream", "big.bin")):
+                r = await who.c.request(m.upper(), url, files={"file": (name, data, ctype)}, data={"kind": "x"}, headers=who.h())
+                n += 1
+                if r.status_code >= 500: bad.append((m, path, r.status_code, name))
+    assert n > 50
+    assert not bad, bad[:30]

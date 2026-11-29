@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
+from app.services.csvsafe import clean
 from app.models import Product, Seller, Variant
 from app.services import growth, inventory
 from app.services.catalog import refresh_product_aggregates
@@ -116,7 +117,7 @@ async def apply_csv(session: AsyncSession, seller: Seller, data: bytes, dry_run:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         raise ApiError("Save the file as CSV (UTF-8)", "invalid_file") from None
-    reader = csv.DictReader(io.StringIO(text))
+    reader = csv.DictReader(io.StringIO(clean(text)))
     fields = {(f or "").strip().lower() for f in (reader.fieldnames or [])}
     if not fields & {"id", "sku"} or not fields & {"price", "stock", "active"}:
         raise ApiError("The file needs an id or sku column and at least one of price, stock, active", "invalid_file")

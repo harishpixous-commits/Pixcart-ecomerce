@@ -3,6 +3,7 @@ store preferences, AI listing writer, courier booking, invoices and CSV import/e
 from __future__ import annotations
 
 import csv
+from app.services.csvsafe import clean
 import io
 import re
 import uuid
@@ -305,7 +306,7 @@ async def import_stock(seller: SellerAccount, user: CurrentUser, session: Sessio
     raw = (await file.read(2 * 1024 * 1024 + 1)).decode("utf-8-sig", errors="replace")
     if len(raw) > 2 * 1024 * 1024:
         raise ApiError("The file is larger than 2 MB", "file_too_large")
-    reader = csv.DictReader(io.StringIO(raw))
+    reader = csv.DictReader(io.StringIO(clean(raw)))
     need = {"sku", "warehouse_code", "quantity"}
     if not reader.fieldnames or not need.issubset({f.strip().lower() for f in reader.fieldnames}):
         raise ApiError("The CSV needs the columns sku, warehouse_code and quantity", "bad_csv")

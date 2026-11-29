@@ -581,3 +581,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 211: tests only. A guest cart merges into the account cart: unknown items are skipped, more than 10 of one item is refused (422), merging again adds no new lines. Same in both stacks (.NET had no test for this route), no bug found.
 - Push 216: cart limit (50 different items, cart_full) and wishlist limit (200, wishlist_full) tested.
 - Push 226: Python sweep test: approved delivery partner and seller, odd bodies and huge numbers, no server errors (Python already handled them; matches the .NET fix in Push 225).
+- Push 228: BUG FIX (Python), a CSV upload containing a NUL byte or a lone carriage return caused a server error on bulk edit, product import, stock import and assistant file upload; now read safely. Test: every upload route with empty, garbage and oversized files for staff and seller.

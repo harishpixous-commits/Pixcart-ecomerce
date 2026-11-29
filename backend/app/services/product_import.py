@@ -7,6 +7,7 @@ review as usual) and reports the rest. Formulas, prices and categories are valid
 from __future__ import annotations
 
 import csv
+from app.services.csvsafe import clean
 import io
 import re
 from collections import OrderedDict
@@ -120,7 +121,7 @@ async def parse(session: AsyncSession, seller: Seller, data: bytes) -> tuple[lis
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return [], [{"row": 0, "error": "Save the file as CSV UTF-8 and upload it again."}]
-    reader = csv.DictReader(io.StringIO(text))
+    reader = csv.DictReader(io.StringIO(clean(text)))
     headers = [h.strip().lower() for h in (reader.fieldnames or [])]
     missing = REQUIRED - set(headers)
     if missing:

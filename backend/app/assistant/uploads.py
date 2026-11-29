@@ -10,6 +10,7 @@ so the assistant reports computed numbers instead of estimating them.
 from __future__ import annotations
 
 import csv
+from app.services.csvsafe import clean
 import hashlib
 import io
 import json
@@ -93,7 +94,7 @@ def parse(filename: str, data: bytes) -> dict[str, Any]:
     if name.endswith((".csv", ".tsv")):
         sample = text[:5000]
         delim = "\t" if name.endswith(".tsv") or sample.count("\t") > sample.count(",") else ","
-        reader = csv.reader(io.StringIO(text), delimiter=delim)
+        reader = csv.reader(io.StringIO(clean(text)), delimiter=delim)
         header = next(reader, [])
         rows, truncated = [], False
         for r in reader:
