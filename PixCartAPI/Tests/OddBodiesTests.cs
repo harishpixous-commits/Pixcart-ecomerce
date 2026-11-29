@@ -931,4 +931,24 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
             buyer.Put($"/api/addresses/{a2}", Body("Racer One", "12 Race Road")), buyer.Put($"/api/addresses/{a1}", Body("Racer Two", "1 Work Street")));
         Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
     }
+
+    [Fact]
+    public async Task Ticket_replies_close_and_rating_at_once_never_give_a_server_error()
+    {
+        var admin = await Admin();
+        var buyer = await LoginPhone("9620000891", "Ticket Racer");
+        var r = await buyer.Post("/api/support/tickets", new { category = "order", subject = "Need invoice", message = "Please send the GST invoice" });
+        Assert.True(r.Status == 201, r.ToString());
+        var tid = r.Json["id"]!.GetValue<string>();
+        var calls = new List<Task<Res>>();
+        for (var i = 0; i < 3; i++) calls.Add(buyer.Post($"/api/support/tickets/{tid}/messages", new { body = $"Any update {i}?" }));
+        for (var i = 0; i < 2; i++) calls.Add(admin.Post($"/api/admin/tickets/{tid}/reply", new { body = $"Looking into it {i}", status = "resolved" }));
+        calls.Add(buyer.Post($"/api/support/tickets/{tid}/close")); calls.Add(buyer.Post($"/api/support/tickets/{tid}/close"));
+        calls.Add(buyer.Post($"/api/support/tickets/{tid}/rating", new { rating = 2, comment = "slow" }));
+        calls.Add(buyer.Post($"/api/support/tickets/{tid}/rating", new { rating = 5, comment = "fine" }));
+        calls.Add(buyer.Post("/api/notifications/read-all")); calls.Add(buyer.Post("/api/notifications/read-all"));
+        var res = await Task.WhenAll(calls);
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.True(res.Skip(7).Take(2).Count(x => x.Status == 200) <= 1);
+    }
 }
