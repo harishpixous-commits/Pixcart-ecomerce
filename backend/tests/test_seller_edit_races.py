@@ -115,3 +115,31 @@ async def test_overlapping_bulk_stock_edits_in_opposite_order_never_deadlock(cli
     async with SessionLocal() as s:
         stocks = [v.stock for v in (await s.execute(_select(Variant).where(Variant.id.in_(ids)))).scalars()]
     assert len(set(stocks)) == 1 and stocks[0] == 10 + ok
+
+
+async def test_overlapping_csv_bulk_edits_in_opposite_row_order_never_fail(client, admin, categories):
+    from sqlalchemy import select as _select
+
+    from tests.test_promotions import setup
+
+    tn, _ka, shirt, _ = await setup(client, admin, categories)
+    vid0 = uuid.UUID(shirt["variants"][0]["id"])
+    ids = [vid0]
+    async with SessionLocal() as s:
+        base = (await s.execute(_select(Variant).where(Variant.id == vid0))).scalar_one()
+        cols = {c.key: getattr(base, c.key) for c in Variant.__table__.columns}
+        for n in range(1, 6):
+            new = dict(cols, id=uuid.uuid4(), sku=f"CSV-RACE-{n}")
+            s.add(Variant(**new))
+            ids.append(new["id"])
+        await s.commit()
+
+    def csv_of(order):
+        return ("id,stock\n" + "\n".join(f"{i},25" for i in order) + "\n").encode()
+
+    calls = [tn.post("/api/seller/variants/bulk-edit.csv", params={"dry_run": "false"}, files={"file": ("v.csv", csv_of(ids if n % 2 else list(reversed(ids))), "text/csv")}) for n in range(10)]
+    res = await asyncio.gather(*calls)
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:150]) for x in res]
+    async with SessionLocal() as s:
+        stocks = {v.stock for v in (await s.execute(_select(Variant).where(Variant.id.in_(ids)))).scalars()}
+    assert stocks == {25}
