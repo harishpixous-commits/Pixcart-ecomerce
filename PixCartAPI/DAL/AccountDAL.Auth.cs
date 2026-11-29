@@ -29,6 +29,9 @@ public partial class AccountDAL
     public async Task<bool> PhoneTakenAsync(string phone, Guid? except = null, IDbTransaction? tx = null) =>
         await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM users WHERE phone = @phone AND (@except IS NULL OR id <> @except)", new { phone, except }, tx) > 0;
 
+    public Task SetStaffNotesAsync(Guid id, string note, string tagsJson, IDbTransaction? tx = null) =>
+        db.ExecuteAsync("UPDATE users SET staff_note = @note, staff_tags = CAST(@tagsJson AS JSON) WHERE id = @id", new { id, note, tagsJson }, tx);
+
     public Task InsertUserAsync(UserModel u, IDbTransaction? tx = null) =>
         db.ExecuteAsync(
             $"INSERT INTO users ({UserColumns}) VALUES (@Phone, @Email, @Name, @PasswordHash, @IsAdmin, @IsActive, @LastLoginAt, @AdminRole, @TotpSecretEnc, " +

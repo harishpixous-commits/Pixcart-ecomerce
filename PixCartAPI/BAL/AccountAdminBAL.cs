@@ -21,6 +21,7 @@ public interface IAccountAdminBAL
     Task<Dictionary<string, object?>> GetAuthSettingsAsync();
     Task<Dictionary<string, object?>> PutAuthSettingsAsync(UserModel admin, JsonObject body);
     Task<object> CreateCustomerAsync(UserModel admin, CustomerIn body);
+    Task<object> ImportCustomersAsync(UserModel admin, byte[] data, bool dryRun);
     Task<Dictionary<string, object?>> CustomerDetailAsync(Guid userId);
     Task<Dictionary<string, object?>> EditCustomerAsync(UserModel admin, Guid userId, CustomerPatchIn body);
     Task<object> SignOutCustomerAsync(UserModel admin, Guid userId);
@@ -119,6 +120,109 @@ public class AccountAdminBAL(
         await uow.CommitAsync();
         return new { id = u.Id.ToString() };
     }
+
+    public const int ImportMaxBytes = 1024 * 1024;
+    private const int ImportMaxRows = 500;
+
+    /// <summary>Staff bring customers in from a CSV (name, phone, email, marketing, tags, note). Checked first; saved only when dryRun is false. Nobody is messaged.</summary>
+    public async Task<object> ImportCustomersAsync(UserModel admin, byte[] data, bool dryRun)
+    {
+        if (data.Length > ImportMaxBytes) throw new AppException("File is too large (1 MB max)", "file_too_large");
+        string text;
+        try { text = new System.Text.UTF8Encoding(false, true).GetString(data).TrimStart('\uFEFF'); }
+        catch (ArgumentException) { throw new AppException("Save the file as CSV (UTF-8)", "invalid_file"); }
+        var table = ParseCsv(text.Replace("\0", ""));
+        if (table.Count == 0 || !table[0].Select(h => h.Trim().ToLowerInvariant()).Contains("name") || !table[0].Select(h => h.Trim().ToLowerInvariant()).Contains("phone"))
+            throw new AppException("The file needs a name column and a phone column", "invalid_file");
+        var head = table[0].Select(h => h.Trim().ToLowerInvariant()).ToList();
+        var rows = table.Skip(1).Where(r => r.Any(c => c.Trim().Length > 0)).ToList();
+        if (rows.Count == 0 || rows.Count > ImportMaxRows) throw new AppException($"The file needs between 1 and {ImportMaxRows} rows", "invalid_rows");
+        string Cell(List<string> r, string col) { var i = head.IndexOf(col); return i >= 0 && i < r.Count ? r[i].Trim() : ""; }
+        var outRows = new List<object>();
+        var seenPhone = new HashSet<string>();
+        var seenEmail = new HashSet<string>();
+        var fresh = new List<(UserModel U, string Note, string Tags)>();
+        var n = 1;
+        foreach (var r in rows)
+        {
+            n++;
+            var name = Collapse(Cell(r, "name"));
+            var email = Cell(r, "email").ToLowerInvariant();
+            string? phone = null;
+            try { phone = IndianFormats.NormalizeMobile(Cell(r, "phone")); } catch (ArgumentException) { }
+            string status = "new", msg = "";
+            var at = email.IndexOf('@');
+            if (name.Length < 2 || name.Length > 120) { status = "invalid"; msg = "Name needs 2 to 120 characters"; }
+            else if (phone is null) { status = "invalid"; msg = "Enter a 10-digit Indian mobile number"; }
+            else if (email.Length > 0 && (at < 1 || email.IndexOf('.', at) < 0 || email.Contains(' ') || email.Length > 254 || email.IndexOf('@', at + 1) >= 0)) { status = "invalid"; msg = "That email does not look right"; }
+            else if (await accounts.PhoneTakenAsync(phone)) { status = "exists"; msg = "A customer with this mobile already exists"; }
+            else if (seenPhone.Contains(phone)) { status = "duplicate"; msg = "This mobile is already earlier in the file"; }
+            else if (email.Length > 0 && await accounts.EmailTakenAsync(email)) { status = "email_taken"; msg = "Another account already uses this email"; }
+            else if (email.Length > 0 && seenEmail.Contains(email)) { status = "duplicate"; msg = "This email is already earlier in the file"; }
+            if (status == "new")
+            {
+                seenPhone.Add(phone!);
+                if (email.Length > 0) seenEmail.Add(email);
+                var tags = Cell(r, "tags").Split(';').Select(Collapse).Where(t => t.Length > 0).Select(t => t.Length > 30 ? t[..30] : t).Distinct().Take(10).ToList();
+                var note = Cell(r, "note"); if (note.Length > 1000) note = note[..1000];
+                var now = DateTimeFunctions.UtcNow();
+                var u = new UserModel
+                {
+                    Id = Guid.NewGuid(), Phone = phone!, Name = name, Email = email.Length == 0 ? null : email,
+                    MarketingOptIn = Cell(r, "marketing").ToLowerInvariant() is "yes" or "y" or "true" or "1" or "on",
+                    IsActive = true, UiPrefs = "{}", CreatedAt = now, UpdatedAt = now,
+                };
+                fresh.Add((u, note, JsonSerializer.Serialize(tags)));
+            }
+            outRows.Add(new { row = n, name = name.Length > 120 ? name[..120] : name, phone = phone ?? Cell(r, "phone"), status, message = msg });
+        }
+        var created = 0;
+        if (!dryRun && fresh.Count > 0)
+        {
+            await using var uow = await db.BeginAsync();
+            foreach (var (u, note, tags) in fresh)
+            {
+                await accounts.InsertUserAsync(u, uow.Transaction);
+                if (note.Length > 0 || tags != "[]") await accounts.SetStaffNotesAsync(u.Id, note, tags, uow.Transaction);
+            }
+            await audit.AuditAsync(admin, "user.import", "user", "csv", $"{fresh.Count} added, {rows.Count - fresh.Count} skipped", uow);
+            await uow.CommitAsync();
+            created = fresh.Count;
+        }
+        return new { dry_run = dryRun, total = rows.Count, @new = fresh.Count, created, skipped = rows.Count - fresh.Count, rows = outRows };
+    }
+
+    /// <summary>Reads CSV with quoted cells, doubled quotes and line breaks inside quotes.</summary>
+    private static List<List<string>> ParseCsv(string s)
+    {
+        var rows = new List<List<string>>();
+        var row = new List<string>();
+        var cell = new System.Text.StringBuilder();
+        var quoted = false;
+        for (var i = 0; i < s.Length; i++)
+        {
+            var c = s[i];
+            if (quoted)
+            {
+                if (c == '"' && i + 1 < s.Length && s[i + 1] == '"') { cell.Append('"'); i++; }
+                else if (c == '"') quoted = false;
+                else cell.Append(c);
+            }
+            else if (c == '"') quoted = true;
+            else if (c == ',') { row.Add(cell.ToString()); cell.Clear(); }
+            else if (c == '\n' || c == '\r')
+            {
+                if (c == '\r' && i + 1 < s.Length && s[i + 1] == '\n') i++;
+                row.Add(cell.ToString()); cell.Clear(); rows.Add(row); row = [];
+            }
+            else cell.Append(c);
+        }
+        if (cell.Length > 0 || row.Count > 0) { row.Add(cell.ToString()); rows.Add(row); }
+        return rows;
+    }
+
+    private const string CustomerTemplate = "name,phone,email,marketing,tags,note\nAsha Rao,9876543210,asha@example.com,yes,VIP;wholesale,Met at the Salem fair\n";
+    public static string ImportTemplate => CustomerTemplate;
 
     /// <summary>"Phone · Chrome": the kind of device and browser of a session.</summary>
     private static string Ua(string? ua)

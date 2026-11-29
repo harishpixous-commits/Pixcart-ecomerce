@@ -4,6 +4,7 @@ using BAL;
 using BAL.Interface;
 using Microsoft.AspNetCore.Mvc;
 using Model.DomainModel.Auth;
+using Utils;
 
 namespace API.Controllers;
 
@@ -60,6 +61,25 @@ public class AdminAccountsController(IAccountAdminBAL admin, ICurrentUser me) : 
 
     [HttpPost("/api/admin/customers"), Perm("customers")]
     public async Task<IActionResult> CreateCustomer([FromBody] CustomerIn body) => StatusCode(201, await admin.CreateCustomerAsync(await me.RequireAsync(), body));
+
+    [HttpPost("/api/admin/customers/import"), Perm("customers")]
+    public async Task<object> ImportCustomers(IFormFile file, [FromQuery(Name = "dry_run")] bool dryRun = true, CancellationToken ct = default)
+    {
+        if (file is null) throw new AppException("Choose a CSV file", "invalid_file");
+        using var ms = new MemoryStream();
+        await using var input = file.OpenReadStream();
+        var buf = new byte[81920];
+        while (ms.Length <= AccountAdminBAL.ImportMaxBytes)
+        {
+            var count = await input.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, AccountAdminBAL.ImportMaxBytes + 1 - ms.Length)), ct);
+            if (count == 0) break;
+            await ms.WriteAsync(buf.AsMemory(0, count), ct);
+        }
+        return await admin.ImportCustomersAsync(await me.RequireAsync(), ms.ToArray(), dryRun);
+    }
+
+    [HttpGet("/api/admin/customers/import-template.csv"), Perm("customers")]
+    public IActionResult ImportTemplate() => File(System.Text.Encoding.UTF8.GetBytes(AccountAdminBAL.ImportTemplate), "text/csv; charset=utf-8", "customer-import-template.csv");
 
     [HttpGet("/api/admin/customers/{userId}"), Perm("customers")]
     public Task<Dictionary<string, object?>> CustomerDetail(Guid userId) => admin.CustomerDetailAsync(userId);

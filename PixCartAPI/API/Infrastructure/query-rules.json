@@ -3254,6 +3254,14 @@
 "type": "string"
 }
 ],
+"POST /api/admin/customers/import": [
+{
+"in": "query",
+"name": "dry_run",
+"required": false,
+"type": "boolean"
+}
+],
 "POST /api/seller/products/import": [
 {
 "in": "query",

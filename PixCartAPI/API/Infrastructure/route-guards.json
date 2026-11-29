@@ -310,6 +310,16 @@
 "guard": "perm:customers"
 },
 {
+"method": "POST",
+"path": "/api/admin/customers/import",
+"guard": "perm:customers"
+},
+{
+"method": "GET",
+"path": "/api/admin/customers/import-template.csv",
+"guard": "perm:customers"
+},
+{
 "method": "GET",
 "path": "/api/admin/customers/{user_id}",
 "guard": "perm:customers"
