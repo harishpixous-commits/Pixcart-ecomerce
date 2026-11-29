@@ -292,6 +292,7 @@ async def place_order(
     gift_message: str = "",
     delivery_slot: str = "",
     currency: str | None = None,
+    pickup: dict[str, str] | None = None,
 ) -> tuple[Order, Payment | None]:
     # One checkout per person at a time (released at commit or rollback): two taps on Place order, even with different
     # idempotency keys, make one order from the cart, not two.
@@ -346,6 +347,12 @@ async def place_order(
     from app.services import loyalty as loyalty_svc
 
     groups = group_by_seller(lines, cfg, await growth_svc.remote_surcharge(session, address.pincode), await growth_svc.seller_free_bounds(session), await growth_svc.state_fee(session, address.state_code), bool(coupon and coupon.free_shipping) or await loyalty_svc.free_delivery(session, user.id))
+    from app.services import pickup as pickup_svc
+
+    picked = await pickup_svc.chosen_points(session, lines, pickup)
+    for g in groups:
+        if g.seller.id in picked:
+            g.shipping_fee = 0  # collected from the warehouse: no delivery fee, no remote-area surcharge
     now = utcnow()
     is_online = payment_method == "online"
     categories = {c.id: c for c in (await session.execute(select(Category))).scalars()}
@@ -355,7 +362,10 @@ async def place_order(
     plans: list[dict] = []
     for g in groups:
         try:
-            alloc = await inventory.allocate(session, g.seller, [(ln.variant, ln.qty) for ln in g.lines], address.state_code)
+            if g.seller.id in picked:
+                alloc = await inventory.allocate_at(session, picked[g.seller.id], [(ln.variant, ln.qty) for ln in g.lines])
+            else:
+                alloc = await inventory.allocate(session, g.seller, [(ln.variant, ln.qty) for ln in g.lines], address.state_code)
         except inventory.InsufficientStock as exc:
             short = next(ln for ln in g.lines if ln.variant.id == exc.variant_id)
             left = f"only {exc.available} left in stock" if exc.available else "it just sold out"
@@ -367,7 +377,7 @@ async def place_order(
                 by_wh.setdefault(wh.id, []).append(Piece(ln, qty))
                 whs[wh.id] = wh
         for n, (wh_id, pieces) in enumerate(by_wh.items()):
-            plans.append({"seller": g.seller, "warehouse": whs[wh_id], "lines": pieces, "shipping": g.shipping_fee if n == 0 else 0})
+            plans.append({"seller": g.seller, "warehouse": whs[wh_id], "lines": pieces, "shipping": g.shipping_fee if n == 0 else 0, "pickup": g.seller.id in picked})
     # A line's coupon discount is shared by its parts in proportion to their quantity (the last part takes the rest).
     piece_disc: dict[tuple[uuid.UUID, uuid.UUID], int] = {}
     for ln in lines:
@@ -468,7 +478,7 @@ async def place_order(
     counted: set[uuid.UUID] = set()  # a split line counts as one order of the product in the stats
     for idx, plan in enumerate(plans, start=1):
         seller, wh = plan["seller"], plan["warehouse"]
-        interstate = wh.state_code != address.state_code
+        interstate = False if plan["pickup"] else wh.state_code != address.state_code  # handed over at the warehouse
         sub_cod = cod_fee if idx == 1 else 0
         sub_items = sum(pc.line_total for pc in plan["lines"])
         line_disc = {pc.line.variant.id: piece_disc[(pc.line.variant.id, wh.id)] for pc in plan["lines"]}
@@ -488,6 +498,7 @@ async def place_order(
             total=sub_items + plan["shipping"] + sub_cod - sub_seller_disc,
             taxable_total=0,
             is_interstate=interstate,
+            is_pickup=plan["pickup"],
             expected_delivery_at=datetime.fromisoformat(estimate(cfg, seller.dispatch_days, wh.pincode, wh.state_code, address.pincode, cutoff=seller.dispatch_cutoff)["max_date"]).replace(tzinfo=now.tzinfo),
         )
         session.add(sub)

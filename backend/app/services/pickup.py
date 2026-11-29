@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import InventoryLevel, Warehouse
 from app.services import growth
+from app.core.errors import ApiError
 from app.services.orders import load_cart
 
 
@@ -34,3 +35,27 @@ async def options(session: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
         packages.append({"seller_id": str(seller_id), "seller_name": items[0].seller.display_name, "can_pick_up": bool(points), "points": points,
                          "items": [{"variant_id": str(i.variant.id), "title": i.product.title, "qty": i.qty} for i in items]})
     return {"enabled": True, "packages": packages}
+
+
+async def chosen_points(session: AsyncSession, lines: list, pickup: dict[str, str] | None) -> dict[uuid.UUID, Warehouse]:
+    """Check the shopper's pickup choices (seller id -> warehouse id) against the same rules as ``options``.
+    Returns seller id -> warehouse. Anything that does not qualify is refused, never quietly turned into delivery."""
+    if not pickup:
+        return {}
+    if not (await growth.get(session))["store_pickup"]["enabled"]:
+        raise ApiError("Store pickup is not available right now", "pickup_off")
+    out: dict[uuid.UUID, Warehouse] = {}
+    for seller_key, wh_key in pickup.items():
+        try:
+            seller_id, wh_id = uuid.UUID(str(seller_key)), uuid.UUID(str(wh_key))
+        except ValueError as exc:
+            raise ApiError("Choose a pickup point from the list", "pickup_invalid") from exc
+        items = [ln for ln in lines if ln.seller.id == seller_id]
+        wh = (await session.execute(select(Warehouse).where(Warehouse.id == wh_id, Warehouse.seller_id == seller_id, Warehouse.is_active.is_(True), Warehouse.pickup_enabled.is_(True)))).scalar_one_or_none()
+        if not items or wh is None:
+            raise ApiError("That pickup point is not available", "pickup_invalid")
+        have = {r.variant_id: r.quantity for r in (await session.execute(select(InventoryLevel).where(InventoryLevel.warehouse_id == wh.id, InventoryLevel.variant_id.in_([i.variant.id for i in items])))).scalars()}
+        if not all(have.get(i.variant.id, 0) >= i.qty for i in items):
+            raise ApiError("That pickup point does not have everything in stock", "pickup_no_stock")
+        out[seller_id] = wh
+    return out

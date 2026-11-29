@@ -137,6 +137,17 @@ class InsufficientStock(ApiError):
         self.variant_id, self.available = variant_id, available
 
 
+async def allocate_at(session: AsyncSession, wh: Warehouse, lines: list[tuple[Variant, int]]) -> dict[uuid.UUID, list[tuple[Warehouse, int]]]:
+    """Everything from one chosen warehouse (store pickup). Rows are locked in the same order as ``allocate``."""
+    levels = (await session.execute(select(InventoryLevel).where(InventoryLevel.variant_id.in_(sorted(v.id for v, _ in lines)), InventoryLevel.warehouse_id == wh.id)
+                                    .order_by(InventoryLevel.variant_id, InventoryLevel.warehouse_id).with_for_update())).scalars()
+    have = {lv.variant_id: lv.quantity for lv in levels}
+    for v, q in lines:
+        if have.get(v.id, 0) < q:
+            raise InsufficientStock(v.id, have.get(v.id, 0))
+    return {v.id: [(wh, q)] for v, q in lines}
+
+
 async def allocate(
     session: AsyncSession, seller: Seller, lines: list[tuple[Variant, int]], ship_state: str
 ) -> dict[uuid.UUID, list[tuple[Warehouse, int]]]:

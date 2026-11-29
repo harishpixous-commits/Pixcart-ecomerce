@@ -67,6 +67,7 @@ class QuoteIn(BaseModel):
     payment_method: Literal["cod", "online"] = "online"
     coupon_code: str | None = Field(default=None, max_length=30)
     tip_paise: int = Field(default=0, ge=0, le=500_000)
+    pickup: dict[str, str] = Field(default_factory=dict, max_length=20)  # seller id -> warehouse id: collect that package (Store pickup)
 
 
 class PlaceIn(QuoteIn):
@@ -279,7 +280,15 @@ async def quote(body: QuoteIn, user: CurrentUser, session: SessionDep) -> dict:
                 session.add(RateLimitEvent(key=f"coupon-miss:{user.id}", created_at=utcnow()))
                 await session.commit()   # wrong guesses are counted so a code cannot be brute-forced
     free_ship = bool(typed_res and typed_res.free_shipping)
-    view = cart_payload(group_by_seller(await load_cart(session, user.id), cfg, await growth_svc.remote_surcharge(session, address.pincode), bounds, await growth_svc.state_fee(session, address.state_code), free_ship or await loyalty_svc.free_delivery(session, user.id)), cfg, (await get_integrations(session)).online_payments, ck, bounds)
+    from app.services import pickup as pickup_svc
+
+    cart_lines = await load_cart(session, user.id)
+    picked = await pickup_svc.chosen_points(session, cart_lines, body.pickup)
+    groups = group_by_seller(cart_lines, cfg, await growth_svc.remote_surcharge(session, address.pincode), bounds, await growth_svc.state_fee(session, address.state_code), free_ship or await loyalty_svc.free_delivery(session, user.id))
+    for g in groups:
+        if g.seller.id in picked:
+            g.shipping_fee = 0
+    view = cart_payload(groups, cfg, (await get_integrations(session)).online_payments, ck, bounds)
     cod_fee = cfg["cod_fee_paise"] if body.payment_method == "cod" else 0
     view["summary"]["cod_fee"] = cod_fee
     view["summary"]["grand_total"] += cod_fee
@@ -342,6 +351,7 @@ async def create_order(body: PlaceIn, user: CurrentUser, session: SessionDep) ->
             gift_message=body.gift_message,
             delivery_slot=body.delivery_slot,
             currency=body.currency,
+            pickup=body.pickup,
         )
     except IntegrityError:
         # Same idempotency key submitted twice at the same moment: return the winner.

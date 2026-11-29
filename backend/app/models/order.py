@@ -121,6 +121,7 @@ class SubOrder(IdMixin, TimestampMixin, Base):
     taxable_total: Mapped[int] = mapped_column(BigInteger)  # items + shipping, excluding GST
     shipping_gst_bps: Mapped[int] = mapped_column(Integer, default=0)  # composite supply: highest item rate
     is_interstate: Mapped[bool] = mapped_column(Boolean)
+    is_pickup: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # the customer collects it from the warehouse
 
     # Settlement figures (computed at placement, recomputed to zero on cancel).
     commission_paise: Mapped[int] = mapped_column(BigInteger, default=0)
