@@ -567,4 +567,30 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         }
         Assert.True(slow.Count == 0, string.Join("; ", slow));
     }
+
+    [Fact]
+    public async Task Seller_edits_while_shoppers_order_give_no_server_error()
+    {
+        await Admin();
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000393", "edit-shirt");
+        var seller = await LoginPhone("9400000393", "Kovai Owner");
+        var buyers = new List<(Api Who, string Addr)>();
+        for (var i = 0; i < 8; i++)
+        {
+            var b = await LoginPhone($"96200003{i:00}", "Edit Buyer " + i);
+            var a = await AddAddress(b, state: "33");
+            Assert.Equal(200, (await b.Post("/api/cart/items", new { variant_id = variantId, qty = 2 })).Status);
+            buyers.Add((b, a));
+        }
+        var tasks = new List<Task<Res>>();
+        for (var i = 0; i < 6; i++) tasks.Add(seller.Patch($"/api/seller/variants/{variantId}", new { price_paise = 90000 + 100 * i, stock = 12 - i }));
+        tasks.Add(seller.Patch($"/api/seller/variants/{variantId}", new { is_active = false }));
+        tasks.Add(seller.Patch($"/api/seller/variants/{variantId}", new { is_active = true }));
+        tasks.AddRange(buyers.Select(x => x.Who.Post("/api/orders", new { address_id = x.Addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") })));
+        var res = await Task.WhenAll(tasks);
+        var bad = res.Where(r => r.Status >= 500).Select(r => r.ToString()).ToList();
+        Assert.True(bad.Count == 0, string.Join(" | ", bad));
+        Assert.True(await ApiFactory.DbScalarAsync<long>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }) >= 0);
+        _ = productId;
+    }
 }
