@@ -473,4 +473,26 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
             Assert.True((await u.Get($"/api/orders/{o.Json["order"]!["id"]!.GetValue<string>()}")).Status < 500);
         }
     }
+
+    [Fact]
+    public async Task Lists_stay_fast_with_thousands_of_rows()
+    {
+        var admin = await Admin();
+        var me = await LoginPhone("9880000820", "Big Data");
+        const string digits = "(SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9)";
+        string Nums(int n) => $"(SELECT a.d + b.d*10 + c.d*100 + e.d*1000 AS n FROM {digits} a, {digits} b, {digits} c, {digits} e) t WHERE t.n < {n}";
+        await ApiFactory.DbExecAsync($"INSERT INTO users (phone, email, name, id) SELECT CONCAT('7', LPAD(t.n, 9, '0')), CONCAT('cust', t.n, '@example.test'), CONCAT('Customer ', t.n, ' Kumar'), UUID() FROM {Nums(4000)}");
+        await ApiFactory.DbExecAsync($"INSERT INTO audit_logs (action, entity_type, entity_id, detail, created_at, id) SELECT CONCAT('thing.', t.n % 20), 'order', UUID(), REPEAT('x', 80), DATE_SUB(UTC_TIMESTAMP(6), INTERVAL t.n SECOND), UUID() FROM {Nums(6000 > 9999 ? 9999 : 6000)}");
+        var slow = new List<string>();
+        foreach (var path in new[] { "/api/admin/customers", "/api/admin/customers?q=Customer+39", "/api/admin/customers?kind=customers&page=40", "/api/admin/audit", "/api/admin/audit?page=100", "/api/admin/products", "/api/admin/orders" })
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var r = await admin.Get(path);
+            sw.Stop();
+            Assert.True(r.Status == 200, path + " " + r.ToString());
+            Console.WriteLine($"TIMING {path} {sw.ElapsedMilliseconds}ms");
+            if (sw.ElapsedMilliseconds > 1000) slow.Add($"{path} {sw.ElapsedMilliseconds}ms");
+        }
+        Assert.True(slow.Count == 0, string.Join("; ", slow));
+    }
 }
