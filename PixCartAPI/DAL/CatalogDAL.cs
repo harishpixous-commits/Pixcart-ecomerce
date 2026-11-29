@@ -345,7 +345,8 @@ public class CatalogDAL(IMySqlDapperHelper db, SearchDocumentCache searchDocs)
         foreach (var (id, key) in f.TextMatches)
             json.Append(json.Length > 1 ? ",[\"" : "[\"").Append(id.ToString("D")).Append("\",").Append(key).Append(']');
         p.Add("textMatches", json.Append(']').ToString());
-        return "products p JOIN JSON_TABLE(@textMatches, '$[*]' COLUMNS (id CHAR(36) PATH '$[0]', k INT PATH '$[1]')) rk ON rk.id = p.id";
+        // the JSON table drives the join (read once): left to the optimizer it was read again for every product, minutes with thousands of matches
+        return "JSON_TABLE(@textMatches, '$[*]' COLUMNS (id CHAR(36) PATH '$[0]', k INT PATH '$[1]')) rk STRAIGHT_JOIN products p ON rk.id = p.id";
     }
 
     private static string Where(ProductFilter f, DynamicParameters p, bool facets)

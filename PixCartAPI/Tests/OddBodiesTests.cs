@@ -495,4 +495,47 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         }
         Assert.True(slow.Count == 0, string.Join("; ", slow));
     }
+
+    private static async Task Clone(string table, string where, object p, string nums, Dictionary<string, string> over)
+    {
+        var cols = await ApiFactory.DbQueryAsync<string>("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = @table AND extra NOT LIKE '%GENERATED%' ORDER BY ordinal_position", new { table });
+        var sel = cols.Select(c => c == "id" ? "UUID()" : over.TryGetValue(c, out var v) ? v : "src." + c);
+        await ApiFactory.DbExecAsync($"INSERT INTO {table} ({string.Join(",", cols)}) SELECT {string.Join(",", sel)} FROM {table} src, {nums} WHERE {where}", p);
+    }
+
+    [Fact]
+    public async Task Lists_stay_fast_with_thousands_of_products_and_orders()
+    {
+        var admin = await Admin();
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000391", "big-shirt");
+        var buyer = await LoginPhone("9620000391", "Big Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var o = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(o.Status == 201, o.ToString());
+        var oid = Guid.Parse(o.Json["order"]!["id"]!.GetValue<string>());
+        const string digits = "(SELECT 0 d UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9)";
+        await ApiFactory.DbExecAsync("CREATE TABLE tmp_nums AS SELECT 1 + a.d + b.d*10 + c.d*100 + e.d*1000 AS g FROM " + digits + " a, " + digits + " b, " + digits + " c, " + digits + " e");
+        await Clone("products", "src.id = @productId AND t.g <= 3000", new { productId }, "tmp_nums t", new() { ["slug"] = "CONCAT(src.slug, '-', t.g)", ["title"] = "CONCAT(src.title, ' ', t.g)" });
+        await ApiFactory.DbExecAsync("CREATE TABLE tmp_om AS SELECT o.id old_id, UUID() new_id, t.g FROM orders o, tmp_nums t WHERE o.id = @oid AND t.g <= 2000", new { oid });
+        var oc = await ApiFactory.DbQueryAsync<string>("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'orders' AND extra NOT LIKE '%GENERATED%' ORDER BY ordinal_position");
+        await ApiFactory.DbExecAsync($"INSERT INTO orders ({string.Join(",", oc)}) SELECT {string.Join(",", oc.Select(c => c == "id" ? "m.new_id" : c == "number" ? "CONCAT(o.number, '-', m.g)" : c == "idempotency_key" ? "CONCAT(LEFT(o.idempotency_key, 20), '-', m.g)" : "o." + c))} FROM orders o JOIN tmp_om m ON m.old_id = o.id");
+        var sc = await ApiFactory.DbQueryAsync<string>("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'sub_orders' AND extra NOT LIKE '%GENERATED%' ORDER BY ordinal_position");
+        await ApiFactory.DbExecAsync($"INSERT INTO sub_orders ({string.Join(",", sc)}) SELECT {string.Join(",", sc.Select(c => c == "id" ? "UUID()" : c == "order_id" ? "m.new_id" : c == "number" ? "CONCAT(so.number, '-', m.g)" : "so." + c))} FROM sub_orders so JOIN tmp_om m ON m.old_id = so.order_id");
+        var seller = await LoginPhone("9400000391", "Kovai Owner");
+        var slow = new List<string>();
+        foreach (var (who, path) in new (Api, string)[] { (buyer, "/api/catalog/products"), (buyer, "/api/catalog/products?q=shirt"), (buyer, "/api/catalog/products?q=shirt&sort=price_asc&page=5"), (buyer, "/api/catalog/products?q=silk&sort=price_asc&page=30"),
+            (admin, "/api/admin/products"), (admin, "/api/admin/products?q=shirt"), (admin, "/api/admin/orders"), (admin, "/api/admin/orders?page=50"), (admin, "/api/admin/returns"), (admin, "/api/admin/refunds"), (admin, "/api/admin/payouts"),
+            (seller, "/api/seller/products"), (seller, "/api/seller/orders"), (seller, "/api/seller/orders?page=20"), (seller, "/api/seller/returns"), (seller, "/api/seller/payouts"), (buyer, "/api/orders") })
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var r = await who.Get(path);
+            sw.Stop();
+            Assert.True(r.Status == 200, path + " " + r.ToString());
+            Console.WriteLine($"TIMING {path} {sw.ElapsedMilliseconds}ms");
+            if (sw.ElapsedMilliseconds > 1000) slow.Add($"{path} {sw.ElapsedMilliseconds}ms");
+        }
+        await ApiFactory.DbExecAsync("DROP TABLE tmp_nums"); await ApiFactory.DbExecAsync("DROP TABLE tmp_om");
+        Assert.True(slow.Count == 0, string.Join("; ", slow));
+    }
 }
