@@ -10,7 +10,8 @@ public class AuditDAL(IMySqlDapperHelper db)
     public Task InsertAsync(AuditLogModel a, IDbTransaction? tx = null) =>
         db.ExecuteAsync(
             "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, detail, created_at, id) " +
-            "VALUES (@ActorUserId, @Action, @EntityType, @EntityId, @Detail, @CreatedAt, @Id)", a, tx);
+            "VALUES (@ActorUserId, @Action, @EntityType, @EntityId, @Detail, @CreatedAt, @Id)",
+            new { a.ActorUserId, a.Action, a.EntityType, EntityId = a.EntityId is { Length: > 64 } ? a.EntityId[..64] : a.EntityId, a.Detail, a.CreatedAt, a.Id }, tx);
 
     /// <summary>The newest entries about one record (e.g. a customer's history).</summary>
     public Task<IEnumerable<AuditLogModel>> ForEntityAsync(string entityType, string entityId, int limit) =>

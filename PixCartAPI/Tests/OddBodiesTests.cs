@@ -101,4 +101,37 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.True(sent > 50, $"only {sent} requests");
         Assert.True(bad.Count == 0, string.Join("; ", bad.Distinct().Take(30)));
     }
+
+    [Fact]
+    public async Task Odd_path_ids_and_broken_bodies_never_server_error_for_staff_customers_and_sellers()
+    {
+        await CheckoutRulesTests.ShirtInStock("9400000794", "fuzz-paths");
+        var routes = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Select(m => (Method: m, Path: "/" + (e.RoutePattern.RawText ?? "").TrimStart('/'))))
+            .Where(r => r.Path.StartsWith("/api", StringComparison.OrdinalIgnoreCase) && !Skip.Any(x => r.Path.Contains(x, StringComparison.OrdinalIgnoreCase)) && !r.Path.Contains("download", StringComparison.OrdinalIgnoreCase) && !r.Path.Contains("export", StringComparison.OrdinalIgnoreCase))
+            .Distinct().ToList();
+        var bad = new List<string>(); int sent = 0;
+        var contents = new (string Body, string Type)[] { ("{bad json", "application/json"), ("just text", "text/plain"), (new string('[', 20000), "application/json"), (string.Concat(Enumerable.Repeat("{\"a\":", 5000)), "application/json") };
+        foreach (var who in new[] { await Admin(), await LoginPhone("9400000794", "Path Seller"), await LoginPhone("9880000795", "Path Customer") })
+            foreach (var (method, path) in routes)
+            {
+                foreach (var id in new[] { "not-a-uuid", new string('9', 400), "..%2f..%2fetc" })
+                {
+                    if (!path.Contains('{')) break;
+                    var url = System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]+\}", id);
+                    try { var r = await who.B.SendAsync(new HttpMethod(method), url, method is "GET" or "DELETE" ? null : new { }, who.Token); sent++; if (r.Status >= 500) bad.Add($"{method} {path} {r.Status} id={id[..Math.Min(8, id.Length)]}"); }
+                    catch (Exception e) { bad.Add($"{method} {path} EXC {e.GetType().Name} {e.Message[..Math.Min(60, e.Message.Length)]} id={id[..Math.Min(8, id.Length)]}"); }
+                }
+                if (method is not ("POST" or "PUT" or "PATCH")) continue;
+                var zero = System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]+\}", "00000000-0000-0000-0000-000000000000");
+                foreach (var (body, type) in contents)
+                {
+                    using var content = new StringContent(body, System.Text.Encoding.UTF8, new System.Net.Http.Headers.MediaTypeHeaderValue(type));
+                    try { var r = await who.B.SendAsync(new HttpMethod(method), zero, content, who.Token); sent++; if (r.Status >= 500) bad.Add($"{method} {path} {r.Status} {type} {body[..4]}"); }
+                    catch (Exception e) { bad.Add($"{method} {path} EXC {e.GetType().Name}"); }
+                }
+            }
+        Assert.True(sent > 500, $"only {sent} requests");
+        Assert.True(bad.Count == 0, string.Join("; ", bad.Distinct().Take(30)));
+    }
 }

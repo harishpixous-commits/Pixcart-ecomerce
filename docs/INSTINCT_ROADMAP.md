@@ -561,3 +561,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 224: odd-body sweep now also runs as an approved seller over every /api/seller write route (no server errors) (.NET test only).
 - Push 225: BUG FIX, a number too big for a decimal (e.g. lat 1e308) in a request body gave a server error on every route with a numeric rule; now a clear validation error. Tests: odd-body/query sweeps for approved delivery partner and seller reads (.NET).
 - Push 227: every upload route survives empty, garbage and oversized files for staff and sellers (.NET test; no bug found).
+- Push 230: BUG FIX (.NET): an audit entry for an id longer than 64 characters (e.g. deleting an AI connection with a long id in the URL) caused a server error; now stored safely. Test: odd path ids and broken bodies (bad JSON, text/plain, deep nesting) for staff, seller and customer on every route.
