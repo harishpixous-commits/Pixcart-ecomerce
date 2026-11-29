@@ -706,3 +706,33 @@ def test_drop_note_leads_with_the_customers_preferred_time():
     assert drop_note({"instructions": "Blue gate", "delivery_slot": "Evening"}) == "Customer would like delivery: Evening. Blue gate"
     assert drop_note({"delivery_slot": "Morning"}) == "Customer would like delivery: Morning."
     assert drop_note({}) == ""
+
+
+async def test_partner_and_seller_routes_never_server_error_on_odd_bodies_or_huge_numbers(client, admin, categories):
+    """An approved delivery partner and an approved seller reach the real handlers; numbers beyond any column or float range are a clear 4xx."""
+    from app.main import app
+    from tests.conftest import make_seller
+    import re
+    zone = await make_zone()
+    partner = await ready_partner(client, admin, "9880000131", "Fuzz Rider", zone, 11.0168, 76.9558)
+    seller = await make_seller(client, admin, "9880000132", name="Fuzz Seller", pan="FUZZS1234F")
+    bodies = ({}, {"name": "x" * 100000, "lat": 1e308, "lng": "z", "code": "\u0000", "online": "maybe", "reason": "r" * 50000},
+              [], {"id": None, "lat": -1e308, "lng": "NaN", "amount_paise": -(10**30), "qty": 10**30, "stock": 10**25, "price_paise": 10**40})
+    bad = []
+    n = 0
+    spec = app.openapi()
+    for who, prefix in ((partner, "/api/delivery"), (seller, "/api/seller")):
+        for path, ops in spec["paths"].items():
+            if not path.startswith(prefix + "/") or any(x in path for x in ("/docs/", "register", "import", "upload", "/photo", "/proof", "/deliver")): continue
+            for m in ops:
+                if m not in ("post", "put", "patch"): continue
+                url = re.sub(r"\{[^}]+\}", "00000000-0000-0000-0000-000000000000", path)
+                for body in bodies:
+                    try:
+                        r = await who.c.request(m.upper(), url, json=body, headers=who.h())
+                    except Exception as e:
+                        bad.append((m, path, "EXC", repr(e)[:100])); continue
+                    n += 1
+                    if r.status_code >= 500: bad.append((m, path, r.status_code, str(body)[:40]))
+    assert n > 100, n
+    assert not bad, bad[:40]

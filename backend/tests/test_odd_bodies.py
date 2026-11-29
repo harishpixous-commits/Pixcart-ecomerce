@@ -48,3 +48,4 @@ async def test_customer_routes_never_server_error_on_odd_bodies(client, admin, c
                 if r.status_code >= 500: bad.append((m, path, r.status_code, str(body)[:40]))
     assert n > 300
     assert not bad, bad[:40]
+
