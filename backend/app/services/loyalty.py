@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import utcnow
 from app.core.errors import ApiError
-from app.models import Coupon, LoyaltyEntry, SubOrder
+from app.models import Coupon, LoyaltyEntry, SubOrder, User
 from app.services import growth
 
 
@@ -87,6 +87,8 @@ async def redeem(session: AsyncSession, user_id: uuid.UUID, points: int) -> dict
         raise ApiError("Loyalty points are not available right now.", "loyalty_off", 400)
     if points < cfg["min_redeem_points"]:
         raise ApiError(f"Redeem at least {cfg['min_redeem_points']} points at a time.", "below_minimum", 400)
+    # one redemption per member at a time: five taps at once each saw the full balance and gave five coupons for three hundred points
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
     await restore_expired(session, user_id)
     balance = (await session.execute(select(func.coalesce(func.sum(LoyaltyEntry.points), 0)).where(LoyaltyEntry.user_id == user_id))).scalar_one()
     if points > int(balance):

@@ -77,3 +77,15 @@ async def test_seller_ship_and_every_cancel_at_once_give_no_server_error(client,
     async with SessionLocal() as s:
         sub = await s.get(SubOrder, uuid.UUID(sub_id), populate_existing=True)
         assert sub.status in ("shipped", "cancelled")
+
+
+async def test_redeeming_points_five_times_at_once_never_spends_more_than_the_balance(client, admin, categories):
+    buyer = await login_phone(client, "9770000031")
+    assert (await admin.put("/api/admin/growth/settings", {"loyalty": {"enabled": True, "min_redeem_points": 100, "max_redeem_percent": 50, "point_value_paise": 100}})).status_code == 200
+    assert (await admin.post("/api/admin/growth/loyalty/adjust", {"user_id": buyer.user["id"], "points": 300, "note": "Goodwill"})).status_code == 200
+    res = await asyncio.gather(*[buyer.post("/api/loyalty/redeem", {"points": 100}) for _ in range(5)])
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:120]) for x in res]
+    ok = [x for x in res if x.status_code == 200]
+    assert len(ok) == 3, [(x.status_code, x.text[:80]) for x in res]
+    assert len({x.json()["code"] for x in ok}) == 3
+    assert (await buyer.get("/api/loyalty")).json()["balance"] == 0
