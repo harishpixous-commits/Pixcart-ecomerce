@@ -225,8 +225,10 @@ def default_condition(reason: str) -> str:
 
 
 async def _receive(session: AsyncSession, ret: ReturnRequest, conditions: dict[uuid.UUID, str]) -> list[uuid.UUID]:
+    # One lock order everywhere: the order first, then its package (a cancel of another package in the same order holds the order and waits for this package).
+    order_id = (await session.execute(select(SubOrder.order_id).where(SubOrder.id == ret.sub_order_id))).scalar_one()
+    order = (await session.execute(select(Order).where(Order.id == order_id).with_for_update())).scalar_one()
     sub = (await session.execute(select(SubOrder).where(SubOrder.id == ret.sub_order_id).with_for_update())).scalar_one()
-    order = (await session.execute(select(Order).where(Order.id == sub.order_id).with_for_update())).scalar_one()
     seller = await session.get(Seller, sub.seller_id)
     rows = (await session.execute(select(ReturnItem, OrderItem).join(OrderItem, OrderItem.id == ReturnItem.order_item_id).where(ReturnItem.return_id == ret.id))).all()
     s_value = 0
