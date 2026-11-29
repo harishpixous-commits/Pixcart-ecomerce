@@ -445,4 +445,32 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         var rs = await Task.WhenAll(calls);
         Assert.All(rs, x => Assert.True(x.Status < 500, x.ToString()));
     }
+
+    [Fact]
+    public async Task An_order_whose_total_is_past_the_32_bit_range_is_placed_or_refused_never_a_server_error()
+    {
+        var admin = await Admin();
+        var set = await admin.Put("/api/admin/settings", new { max_qty_per_item = 10, cod_enabled = true, cod_max_order_paise = 100000000 });
+        Assert.True(set.Status == 200, set.ToString());
+        var u = await LoginPhone("9880000812", "Big Total");
+        var addr = await AddAddress(u, state: "33");
+        for (var k = 0; k < 3; k++)
+        {
+            var (variantId, _, _) = await CheckoutRulesTests.ShirtInStock("940000081" + k, "fuzz-big-total-" + k, "33KOVAI1234K" + k + "Z");
+            await ApiFactory.DbExecAsync("UPDATE variants SET price_paise = 100000000, mrp_paise = 100000000, stock = 1000 WHERE id = @id", new { id = variantId });
+            var add = await u.Post("/api/cart/items", new { variant_id = variantId, qty = 10 });
+            Assert.True(add.Status < 500, add.ToString());
+        }
+        var cart = await u.Get("/api/cart");
+        Assert.True(cart.Status < 500, cart.ToString());
+        Assert.True(cart.Json.ToJsonString().Contains("3000000000"), cart.ToString()); // the cart total did not wrap around
+        var o = await u.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(o.Status < 500, o.ToString());
+        if (o.Status == 201)
+        {
+            var total = o.Json["order"]!["grand_total"]!.GetValue<long>();
+            Assert.True(total >= 3_000_000_000L, total.ToString());
+            Assert.True((await u.Get($"/api/orders/{o.Json["order"]!["id"]!.GetValue<string>()}")).Status < 500);
+        }
+    }
 }
