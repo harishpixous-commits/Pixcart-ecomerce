@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import SessionDep, admin_user
@@ -78,20 +78,24 @@ _TTL = 10.0
 _roles: dict[str, set[str]] = {}
 _names: dict[str, str] = {}
 _loaded_at = 0.0
+_stamp: tuple | None = None  # (newest role update, role count) the cache was built from
 
 
 def invalidate() -> None:
-    global _loaded_at
+    global _loaded_at, _stamp
     _loaded_at = 0.0
+    _stamp = None
 
 
 async def load_roles(session: AsyncSession, *, force: bool = False) -> dict[str, set[str]]:
-    global _roles, _names, _loaded_at
+    global _roles, _names, _loaded_at, _stamp
     from app.config import settings
-
-    if not force and _roles and settings.environment != "test" and time.monotonic() - _loaded_at < _TTL:
-        return _roles
     from app.models import AdminRole
+
+    # A role saved on another server process shows here at once: one cheap look at the newest role change, not a timer.
+    stamp = tuple((await session.execute(select(func.max(AdminRole.updated_at), func.count()).select_from(AdminRole))).one())
+    if not force and _roles and settings.environment != "test" and stamp == _stamp:
+        return _roles
 
     rows = list((await session.execute(select(AdminRole))).scalars())
     if not rows:
@@ -100,6 +104,7 @@ async def load_roles(session: AsyncSession, *, force: bool = False) -> dict[str,
     roles.setdefault(OWNER, set(PERMISSIONS))
     _roles, _names = roles, {r.code: r.name for r in rows}
     _loaded_at = time.monotonic()
+    _stamp = stamp
     return _roles
 
 
