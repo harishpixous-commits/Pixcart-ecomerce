@@ -62,4 +62,21 @@ public class PaymentWebhookTests(ApiFactory f):ApiTest(f)
         await Post(Refund("refund.processed"),"refund-processed");Assert.Equal("processed",await ApiFactory.DbScalarAsync<string>("SELECT status FROM refunds WHERE id=@rid",new{rid}));Assert.Equal("",await ApiFactory.DbScalarAsync<string>("SELECT last_error FROM refunds WHERE id=@rid",new{rid}));
         var count=await ApiFactory.DbScalarAsync<long>("SELECT COUNT(*) FROM notifications WHERE event='refund_processed'");await Post(Refund("refund.processed"),"refund-processed-again");Assert.Equal(count,await ApiFactory.DbScalarAsync<long>("SELECT COUNT(*) FROM notifications WHERE event='refund_processed'"));Assert.Equal(1,count);Assert.Single(queue.Ids);
     }
+
+    [Fact]
+    public async Task The_same_capture_arriving_many_times_at_once_pays_the_order_once()
+    {
+        var u=await LoginPhone("9898000003","Synthetic Parallel Shopper");var oid=Guid.NewGuid();var pid=Guid.NewGuid();
+        using var scope=Factory.Services.CreateScope();var db=scope.ServiceProvider.GetRequiredService<IMySqlDapperHelper>();var dal=scope.ServiceProvider.GetRequiredService<OrdersDAL>();await using(var tx=await db.BeginAsync())
+        {
+            await dal.InsertOrderAsync(new(){Id=oid,Number="SYNTH-PARALLEL",UserId=Guid.Parse(u.Id),Status="pending_payment",PaymentMethod="online",PaymentStatus="pending",ShipTo="{}",ItemsTotal=10000,GrandTotal=10000,Currency="INR",FxRate=1,Fees="[]",IdempotencyKey=Guid.NewGuid().ToString(),CreatedAt=DateTime.UtcNow,UpdatedAt=DateTime.UtcNow},tx);
+            await tx.ExecuteAsync("INSERT INTO payments(id,order_id,provider,provider_order_id,amount_paise,currency,status,method,error)VALUES(@pid,@oid,'razorpay','order_SYNTH_PARALLEL',10000,'INR','created','','')",new{pid,oid});await tx.CommitAsync();
+        }
+        object Capture()=>new{ @event="payment.captured",payload=new{payment=new{entity=new{id="pay_SYNTH_PARALLEL",order_id="order_SYNTH_PARALLEL",status="captured",method="upi",amount=10000}}}};
+        var res=await Task.WhenAll(new[]{"same","same","same","other-1","other-2"}.Select(e=>Send(Capture(),e)));
+        Assert.All(res,x=>Assert.True(x.Status<500,x.ToString()));
+        Assert.Equal("captured",await ApiFactory.DbScalarAsync<string>("SELECT status FROM payments WHERE id=@pid",new{pid}));
+        Assert.Equal("paid",await ApiFactory.DbScalarAsync<string>("SELECT payment_status FROM orders WHERE id=@oid",new{oid}));
+        Assert.Equal(1,await ApiFactory.DbScalarAsync<long>("SELECT COUNT(*) FROM webhook_events WHERE event_id='same'"));
+    }
 }
