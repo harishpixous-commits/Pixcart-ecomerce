@@ -312,3 +312,23 @@ async def test_warehouse_default_created_from_migration_shape(client, admin, cat
     async with SessionLocal() as s:
         whs = list((await s.execute(select(Warehouse).where(Warehouse.seller_id == uuid.UUID(tn.seller_id)))).scalars())
         assert len(whs) == 1 and whs[0].is_default and whs[0].state_code == "33"
+
+
+async def test_four_payout_runs_at_once_pay_the_balance_once(client, admin, categories):
+    import asyncio
+
+    from sqlalchemy import func
+
+    from app.models.extended import LedgerEntry, Payout
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    async with SessionLocal() as s:
+        for sid in (uuid.UUID(tn.seller_id), uuid.UUID(ka.seller_id)):
+            s.add(LedgerEntry(seller_id=sid, kind="adjustment", amount=250000, description="Parallel", available_at=utcnow() - timedelta(days=1), created_at=utcnow()))
+        await s.commit()
+    runs = await asyncio.gather(*[admin.post("/api/admin/payouts/run") for _ in range(4)])
+    assert all(r.status_code < 500 for r in runs), [r.status_code for r in runs]
+    assert sum(r.json()["created"] for r in runs if r.status_code == 200) == 2
+    async with SessionLocal() as s:
+        assert (await s.execute(select(func.count()).select_from(Payout))).scalar_one() == 2
+        assert (await s.execute(select(func.sum(Payout.amount)))).scalar_one() == 500000
+        assert (await s.execute(select(func.count()).select_from(LedgerEntry).where(LedgerEntry.description == "Parallel", LedgerEntry.payout_id.is_(None)))).scalar_one() == 0
