@@ -1320,6 +1320,9 @@ public partial class DeliveryFleetBAL(
 
     private async Task<DeliveryAssignmentModel> OwnTripAsync(Guid assignmentId, DeliveryBoyModel boy, IUnitOfWork uow, string what)
     {
+        // the package row is locked before the trip row, the order staff and the customer use: the partner's tap and a staff tap
+        // at the same moment took the two locks in opposite orders and one of them ended in a deadlock (a server error)
+        if ((await fleet.AssignmentAsync(assignmentId)) is { } plain) await orders.SubForUpdateAsync(plain.SubOrderId, uow);
         var a = await fleet.AssignmentForUpdateAsync(assignmentId, uow);
         if (a is null || a.DeliveryBoyId != boy.Id) throw new NotFoundException(what);
         return a;

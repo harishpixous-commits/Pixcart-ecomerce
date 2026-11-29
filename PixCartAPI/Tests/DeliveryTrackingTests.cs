@@ -169,6 +169,28 @@ public class DeliveryTrackingTests(ApiFactory factory) : ApiTest(factory)
         r = await Deliver("4321", "100000"); Assert.True(r.Status == 409, r.ToString()); Assert.Equal("invalid_step", r.ErrorCode);   // a second hand-over is refused
     }
 
+    [Fact]
+    public async Task Handing_over_three_times_at_once_and_staff_marking_delivered_ends_in_one_delivery()
+    {
+        var admin = await Admin();
+        var shopper = await LoginPhone("9882000041", "Race Handover Shopper");
+        var package = await SeedFleetPackageAsync(shopper, "9882000049", "shipped", "reached");
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET items_total = 100000, total = 100000 WHERE id = @id", new { id = package.PackageId });
+        var partner = LastPartner!;
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+        Task<Res> Deliver()
+        {
+            var form = new MultipartFormDataContent { { new StringContent("4321"), "otp" }, { new StringContent("100000"), "cod_collected" }, { new StringContent("cash"), "cod_method" } };
+            var part = new ByteArrayContent(png); part.Headers.ContentType = new("image/png"); form.Add(part, "photo", "door.png");
+            return partner.B.SendAsync(HttpMethod.Post, $"/api/delivery/trips/{package.TripId}/deliver", form, partner.Token);
+        }
+        var res = await Task.WhenAll(Deliver(), Deliver(), Deliver(), admin.Post($"/api/admin/sub-orders/{package.PackageId}/deliver"));
+        var bad = res.Where(r => r.Status >= 500).Select(r => r.ToString()).ToList();
+        Assert.True(bad.Count == 0, string.Join(" | ", bad));
+        Assert.Equal("delivered", await ApiFactory.DbScalarAsync<string>("SELECT status FROM sub_orders WHERE id = @id", new { id = package.PackageId }));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<long>("SELECT COUNT(*) FROM order_events WHERE sub_order_id = @id AND to_status = 'delivered'", new { id = package.PackageId }));
+    }
+
     /// <summary>An order with one package carried by our delivery fleet, a partner and that partner's trip.</summary>
     private Api? LastPartner;
 
