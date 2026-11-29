@@ -150,3 +150,18 @@ async def test_the_same_push_token_registered_at_once_by_two_people_is_never_a_s
     rs = await asyncio.gather(*[(a if i % 2 == 0 else b).post("/api/push/tokens", {"token": token, "platform": "android", "app": "shop"}) for i in range(6)])
     assert all(r.status_code < 500 for r in rs), [(r.status_code, r.text[:120]) for r in rs]
     assert any(r.status_code in (200, 201) for r in rs), rs[0].text
+
+
+async def test_gift_card_redeemed_many_times_at_once_pays_out_once(client, admin, categories):
+    import asyncio
+    from sqlalchemy import func, select
+    from app.models import GiftCardUse
+    buyer = await login_phone(client, "9880000808", name="Gift Racer")
+    assert (await admin.put("/api/admin/growth/settings", {"gift_cards": {"enabled": True, "min_paise": 10000, "max_paise": 100000}})).status_code == 200
+    card = (await admin.post("/api/admin/growth/gift-cards", {"amount_paise": 20000})).json()["items"][0]
+    rs = await asyncio.gather(*[buyer.post("/api/gift-cards/redeem", {"code": card["code"], "amount_paise": 12000}) for _ in range(8)])
+    assert all(r.status_code < 500 for r in rs), [(r.status_code, r.text[:100]) for r in rs]
+    assert sum(r.status_code == 200 for r in rs) == 1, [(r.status_code, r.text[:100]) for r in rs]
+    async with SessionLocal() as s:
+        used = (await s.execute(select(func.coalesce(func.sum(GiftCardUse.amount_paise), 0)))).scalar_one()
+    assert used == 12000
