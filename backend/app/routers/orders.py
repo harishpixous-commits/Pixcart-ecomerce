@@ -133,6 +133,8 @@ async def order_detail(session, o: Order, *, for_admin: bool = False) -> dict:
     fees_back = bool((await fees_svc.get(session))["fees_refund_on_cancel"]) if prepaid else False
     live = sum(1 for s in subs if s.status != "cancelled")
     can_cancel_at = await customer_cancellable(session)
+    from app.services import pickup as pickup_svc
+    pickups = {s.id: await pickup_svc.point(session, s) for s in subs if s.is_pickup}
 
     def refund_if_cancelled(s: SubOrder) -> int:
         if not prepaid or s.status not in can_cancel_at:
@@ -192,6 +194,11 @@ async def order_detail(session, o: Order, *, for_admin: bool = False) -> dict:
                 "cancel_reason": s.cancel_reason,
                 "cancelled_by": s.cancelled_by,
                 "can_cancel": s.status in can_cancel_at,
+                "is_pickup": s.is_pickup,
+                "pickup": ({**pickups[s.id], "ready_at": s.ready_for_pickup_at.isoformat() if s.ready_for_pickup_at else None,
+                            # the code shown only to the customer, while the package waits at the counter
+                            "code": s.delivery_otp if (not for_admin and s.status == "packed" and s.ready_for_pickup_at) else ""}
+                           if s.is_pickup else None),
                 "refund_if_cancelled": refund_if_cancelled(s),
                 "items": [
                     {

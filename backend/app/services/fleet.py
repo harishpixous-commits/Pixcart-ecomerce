@@ -243,6 +243,8 @@ async def route(session: AsyncSession, sub: SubOrder, order: Order | None = None
     cfg = await delivery_settings.get(session)
     order = order or await session.get(Order, sub.order_id)
     off = {"eligible": False, "choice": False, "zone_id": None, "in_zones": False, "mode": cfg["fleet_mode"]}
+    if sub.is_pickup:  # the customer collects it: no courier, no delivery partner
+        return off
     if not cfg["enabled"] or cfg["fleet_mode"] == "off":
         return off
     place = await pickup_place(session, sub)
@@ -264,6 +266,8 @@ async def ready_for_pickup(session: AsyncSession, sub: SubOrder, user: User) -> 
     from app.services.notify import notify_staff
     from app.services.orders import transition
 
+    if sub.is_pickup:
+        raise ApiError("The customer collects this order from the store; use Ready for pickup on the order", "pickup_order")
     if sub.status == "confirmed":
         await transition(session, sub, "packed", "seller", "Packed and ready for pickup")
     if sub.status != "packed":

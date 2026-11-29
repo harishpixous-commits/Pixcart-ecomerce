@@ -16,6 +16,7 @@ from app.services.orders import lock_sub
 from app.models import DeliveryBoy, Order, OrderEvent, OrderItem, Product, SubOrder, Variant
 from app.routers.orders import run_refunds
 from app.services import delivery_settings, fleet, inventory
+from app.services import pickup as pickup_svc
 from app.services.catalog import refresh_product_aggregates
 from app.services.ledger import balances
 from app.services.orders import cancel_sub_order, collect_amount, transition
@@ -74,6 +75,8 @@ def sub_out(s: SubOrder, o: Order, items: list[OrderItem], *, full: bool) -> dic
         "invoice_number": s.invoice_number,
         "label_url": s.label_url,
         "expected_delivery_at": s.expected_delivery_at.isoformat() if s.expected_delivery_at else None,
+        "is_pickup": s.is_pickup,  # the customer collects it at the pickup point (no courier, no delivery partner)
+        "pickup_ready_at": s.ready_for_pickup_at.isoformat() if s.is_pickup and s.ready_for_pickup_at else None,
     }
     if full:
         # Full address only once the order is the seller's to fulfil (not while unpaid).
@@ -196,6 +199,8 @@ async def get_order(sub_id: uuid.UUID, seller: SellerAccount, session: SessionDe
 
 async def _act(session, seller, user, sub_id: uuid.UUID, dst: str, note: str = "", **fields) -> dict:
     s, o = await _own_sub(session, seller.id, sub_id)
+    if dst in ("shipped", "delivered") and s.is_pickup:
+        raise ApiError("The customer collects this order from your pickup point. Mark it Ready for pickup, then hand it over with their code.", "pickup_order")
     if dst in ("shipped", "delivered"):
         if s.shipping_provider == "fleet":
             raise ApiError("Our delivery partner picks up and delivers this order; the steps update by themselves", "fleet_order")
@@ -217,8 +222,29 @@ async def _act(session, seller, user, sub_id: uuid.UUID, dst: str, note: str = "
 async def ready_for_pickup(sub_id: uuid.UUID, seller: ApprovedSeller, user: CurrentUser, session: SessionDep) -> dict:
     """Hands the packed order to the own delivery fleet (staff or auto-assign find a partner)."""
     s, o = await _own_sub(session, seller.id, sub_id)
-    await fleet.ready_for_pickup(session, s, user)
+    if s.is_pickup:
+        await pickup_svc.mark_ready(session, s, user)
+    else:
+        await fleet.ready_for_pickup(session, s, user)
     audit(session, user, "suborder.ready_for_pickup", "sub_order", s.id)
+    await session.commit()
+    data = sub_out(s, o, (await _items(session, [s.id])).get(s.id, []), full=True)
+    data["fleet"] = await fleet_info(session, s, o)
+    return data
+
+
+class HandoverIn(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+@router.post("/orders/{sub_id}/handover")
+async def handover(sub_id: uuid.UUID, body: HandoverIn, seller: ApprovedSeller, user: CurrentUser, session: SessionDep) -> dict:
+    """Store pickup: the customer gives the handover code at the counter and the package is delivered."""
+    s, o = await _own_sub(session, seller.id, sub_id)
+    if not s.is_pickup:
+        raise ApiError("This order is not a store pickup", "not_pickup")
+    await pickup_svc.handover(session, s, body.code)
+    audit(session, user, "suborder.handover", "sub_order", s.id)
     await session.commit()
     data = sub_out(s, o, (await _items(session, [s.id])).get(s.id, []), full=True)
     data["fleet"] = await fleet_info(session, s, o)

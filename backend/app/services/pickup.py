@@ -4,15 +4,17 @@ A seller's warehouse is offered when the marketplace switch is on, the warehouse
 there, and it holds enough stock for every line of that seller's package (a package is never split for pickup)."""
 from __future__ import annotations
 
+import secrets
 import uuid
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import InventoryLevel, Warehouse
+from app.models import InventoryLevel, Order, SubOrder, User, Warehouse
 from app.services import growth
 from app.core.errors import ApiError
+from app.db import utcnow
 from app.services.orders import load_cart
 
 
@@ -59,3 +61,50 @@ async def chosen_points(session: AsyncSession, lines: list, pickup: dict[str, st
             raise ApiError("That pickup point does not have everything in stock", "pickup_no_stock")
         out[seller_id] = wh
     return out
+
+
+# ----------------------------------------------------------------------------- step 3: ready, handover, overdue
+
+
+async def point(session: AsyncSession, sub: SubOrder) -> dict[str, Any]:
+    """Where and when the customer collects this package."""
+    wh = await session.get(Warehouse, sub.warehouse_id) if sub.warehouse_id else None
+    if wh is None:
+        return {"name": "", "line1": "", "line2": "", "city": "", "pincode": "", "hours": "", "contact_phone": ""}
+    return {"name": wh.name, "line1": wh.line1, "line2": wh.line2, "city": wh.city, "pincode": wh.pincode, "hours": wh.pickup_hours, "contact_phone": wh.contact_phone}
+
+
+async def mark_ready(session: AsyncSession, sub: SubOrder, user: User) -> None:
+    """Seller: the package is packed and waiting at the pickup point. Makes the handover code and tells the customer."""
+    from app.services.notify import notify
+    from app.services.orders import transition
+
+    if sub.status == "confirmed":
+        await transition(session, sub, "packed", "seller", "Packed and ready for pickup")
+    if sub.status != "packed":
+        raise ApiError("Confirm and pack the order before marking it ready for pickup", "invalid_status")
+    if sub.ready_for_pickup_at is not None:
+        raise ApiError("This order is already marked ready for pickup", "already_ready")
+    sub.ready_for_pickup_at = utcnow()
+    sub.delivery_otp = f"{secrets.randbelow(1_000_000):06d}"  # the customer's handover code
+    order = await session.get(Order, sub.order_id)
+    where = await point(session, sub)
+    await notify(session, "pickup_ready", await session.get(User, order.user_id),
+                 {"order_number": order.number, "code": sub.delivery_otp, "place": ", ".join(x for x in (where["name"], where["line1"], where["city"]) if x),
+                  "hours": where["hours"] or "store hours"}, link=f"/orders/{order.id}")
+
+
+async def handover(session: AsyncSession, sub: SubOrder, code: str) -> None:
+    """Seller: the customer is at the counter and gives the code. The package is then delivered."""
+    from app.services.orders import transition
+
+    if sub.status != "packed" or sub.ready_for_pickup_at is None:
+        raise ApiError("Mark the order ready for pickup first", "not_ready")
+    if not code.strip() or not secrets.compare_digest(code.strip(), sub.delivery_otp):
+        raise ApiError("That code does not match. Ask the customer for the code on their order page.", "wrong_code")
+    await transition(session, sub, "shipped", "seller", "Handed over at the pickup point", announce=False)
+    await transition(session, sub, "delivered", "seller", "Collected by the customer with the handover code")
+
+
+async def hold_days(session: AsyncSession) -> int:
+    return int((await growth.get(session))["store_pickup"]["hold_days"])
