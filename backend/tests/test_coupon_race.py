@@ -53,3 +53,13 @@ async def test_the_same_coupon_code_created_at_once_makes_one_coupon(client, adm
     assert sum(r.status_code == 201 for r in rs) == 1, [r.status_code for r in rs]
     async with SessionLocal() as s:
         assert (await s.execute(select(func.count()).select_from(Coupon).where(Coupon.code == "RACE50"))).scalar_one() == 1
+
+
+async def test_admin_settings_saved_many_times_at_once_never_give_a_server_error(client, admin, categories):
+    calls = []
+    for i in range(4):
+        calls.append(admin.put("/api/admin/settings", {"admin_layout_default": "rail" if i % 2 else "glass"}))
+        calls.append(admin.put("/api/admin/growth/settings", {"referral": {"enabled": bool(i % 2), "min_order_paise": 100 + i}}))
+        calls.append(admin.put("/api/admin/review-settings", {"photos": bool(i % 2)}))
+    rs = await asyncio.gather(*calls)
+    assert all(r.status_code < 500 for r in rs), [(r.status_code, r.text[:100]) for r in rs if r.status_code >= 500]
