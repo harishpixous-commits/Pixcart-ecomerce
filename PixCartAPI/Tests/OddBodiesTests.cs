@@ -19,11 +19,11 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         new { id = (string?)null, value = (string?)null, enabled = "maybe", amount_paise = -100_000_000_000_000_000L },
     ];
 
-    private async Task<(int Sent, List<string> Bad)> Sweep(Api who, bool admin)
+    private async Task<(int Sent, List<string> Bad)> Sweep(Api who, bool admin, string? prefix = null)
     {
         var routes = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Where(m => m is "POST" or "PUT" or "PATCH").Select(m => (Method: m, Path: "/" + (e.RoutePattern.RawText ?? "").TrimStart('/'))))
-            .Where(r => r.Path.StartsWith("/api", StringComparison.OrdinalIgnoreCase) && r.Path.Contains("/admin", StringComparison.OrdinalIgnoreCase) == admin && !Skip.Any(s => r.Path.Contains(s, StringComparison.OrdinalIgnoreCase)))
+            .Where(r => r.Path.StartsWith("/api", StringComparison.OrdinalIgnoreCase) && (prefix != null ? r.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) : r.Path.Contains("/admin", StringComparison.OrdinalIgnoreCase) == admin) && !Skip.Any(s => r.Path.Contains(s, StringComparison.OrdinalIgnoreCase)))
             .Distinct().ToList();
         int sent = 0; var bad = new List<string>();
         foreach (var (method, path) in routes)
@@ -56,6 +56,15 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
     {
         var (sent, bad) = await Sweep(await LoginPhone("9880000124", "Fuzz Customer"), false);
         Assert.True(sent > 300, $"only {sent} requests");
+        Assert.True(bad.Count == 0, string.Join("; ", bad.Take(30)));
+    }
+
+    [Fact]
+    public async Task Seller_routes_never_server_error_on_odd_bodies()
+    {
+        await CheckoutRulesTests.ShirtInStock("9400000791", "fuzz-seller");
+        var (sent, bad) = await Sweep(await LoginPhone("9400000791", "Fuzz Seller"), false, "/api/seller");
+        Assert.True(sent > 100, $"only {sent} requests");
         Assert.True(bad.Count == 0, string.Join("; ", bad.Take(30)));
     }
 }

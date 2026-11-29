@@ -21,7 +21,7 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
     private static DateTime Now => DateTimeFunctions.UtcNow();
 
     /// <summary>An approved Tamil Nadu seller with a warehouse and one live shirt in stock.</summary>
-    private static async Task<(Guid VariantId, Guid ProductId, Guid SellerId)> ShirtInStock(string ownerPhone, string slug, string gstinBase = "33KOVAI1234K1Z")
+    internal static async Task<(Guid VariantId, Guid ProductId, Guid SellerId)> ShirtInStock(string ownerPhone, string slug, string gstinBase = "33KOVAI1234K1Z")
     {
         var category = Guid.NewGuid();
         await ApiFactory.DbExecAsync(

@@ -558,3 +558,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 221 (.NET, BUG FIX): per-address and per-network paid ad click limits compared against midnight India time as if it were UTC, so from 00:00 to 05:30 IST every day no click was counted and the caps did nothing. Fixed to match the Python version; test added (address grouping for IPv4/IPv6, cap of 2 charged clicks per address).
 - Push 222: test that unconfirmed orders are auto-cancelled by the system with stock restored (.NET; Python already had it).
 - Push 223: tests for maintenance mode (public flag, validation, shopper orders held with cart kept, staff test order allowed) and editable error pages (.NET; Python already had them).
+- Push 224: odd-body sweep now also runs as an approved seller over every /api/seller write route (no server errors) (.NET test only).
