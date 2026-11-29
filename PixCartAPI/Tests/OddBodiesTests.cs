@@ -886,4 +886,33 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
         Assert.True(await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM loyalty_ledger WHERE sub_order_id = @sid AND kind = 'adjust'", new { sid }) <= 1);
     }
+
+    [Fact]
+    public async Task Return_approve_reject_cancel_and_receive_at_once_never_fail()
+    {
+        var (variantId, _, _) = await CheckoutRulesTests.ShirtInStock("9400000871", "return-race-shirt");
+        var owner = await LoginPhone("9400000871", "Return Owner");
+        var buyer = await LoginPhone("9620000871", "Return Racer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var r = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(r.Status == 201, r.ToString());
+        var orderId = r.Json["order"]!["id"]!.GetValue<string>();
+        var sid = r.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/confirm")).Status);
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/pack")).Status);
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/ship", new { courier_name = "DTDC", tracking_number = "AWB87" })).Status);
+        Assert.Equal(200, (await owner.Post($"/api/seller/orders/{sid}/deliver")).Status);
+        var line = (await buyer.Get($"/api/orders/{orderId}/returnable")).Json["items"]![sid]!.AsArray()[0]!;
+        var ret = await buyer.Post("/api/returns", new { sub_order_id = sid, items = new[] { new { order_item_id = line["order_item_id"]!.GetValue<string>(), qty = 1 } }, reason = "size_fit", refund_upi = "priya@okaxis" });
+        Assert.True(ret.Status == 201, ret.ToString());
+        var rid = ret.Json["id"]!.GetValue<string>();
+        var res = await Task.WhenAll(
+            owner.Post($"/api/seller/returns/{rid}", new { action = "approve" }),
+            owner.Post($"/api/seller/returns/{rid}", new { action = "approve" }),
+            owner.Post($"/api/seller/returns/{rid}", new { action = "reject", note = "Used item" }),
+            buyer.Post($"/api/returns/{rid}/cancel"),
+            owner.Post($"/api/seller/returns/{rid}", new { action = "received" }));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+    }
 }
