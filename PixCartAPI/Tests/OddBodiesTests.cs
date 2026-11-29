@@ -839,4 +839,30 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
             buyer.Post($"/api/orders/{orderId}/cancel", new { sub_order_id = sidB, reason = "Changed my mind" }));
         Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
     }
+
+    [Fact]
+    public async Task Publish_hide_and_delete_of_one_review_at_once_never_fail_and_pay_the_bonus_at_most_once()
+    {
+        var admin = await Admin();
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000861", "review-race-shirt");
+        var a = await LoginPhone("9770000861", "Review Racer");
+        var addr = await AddAddress(a, state: "33");
+        await a.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var o = await a.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(o.Status == 201, o.ToString());
+        var sid = o.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+        await ApiFactory.DbExecAsync("UPDATE sub_orders SET status = 'delivered', delivered_at = UTC_TIMESTAMP(6) WHERE id = @sid", new { sid });
+        Assert.Equal(200, (await admin.Put("/api/admin/growth/settings", new { loyalty = new { enabled = true, review_points = 25, review_min_chars = 5 } })).Status);
+        var put = await a.Put("/api/catalog/products/review-race-shirt/reviews", new { rating = 5, title = "Good", body = "Lovely fabric and fit" });
+        Assert.True(put.Status is 200 or 201, put.ToString());
+        var rid = await ApiFactory.DbScalarAsync<string>("SELECT CAST(id AS CHAR) FROM reviews WHERE sub_order_id = @sid", new { sid });
+        Assert.Equal(200, (await admin.Post($"/api/admin/reviews/{rid}/hide", new { })).Status);
+        var calls = new List<Task<Res>>();
+        for (var i = 0; i < 4; i++) calls.Add(admin.Post($"/api/admin/reviews/{rid}/publish", new { }));
+        for (var i = 0; i < 2; i++) calls.Add(admin.Post($"/api/admin/reviews/{rid}/hide", new { }));
+        calls.Add(a.Delete("/api/catalog/products/review-race-shirt/reviews"));
+        var res = await Task.WhenAll(calls);
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.True(await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM loyalty_ledger WHERE sub_order_id = @sid AND kind = 'adjust'", new { sid }) <= 1);
+    }
 }
