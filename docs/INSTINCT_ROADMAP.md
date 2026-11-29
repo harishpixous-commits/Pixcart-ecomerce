@@ -585,3 +585,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 229: BUG FIXES (Python): a NUL character in a URL path, and an admin URL id longer than 64 characters, caused server errors; now a clear 400 and a safe audit entry. Tests: partner/seller odd queries, odd path ids and broken bodies.
 - Push 231: emoji and other-script text round trip, and odd Unicode on write routes (Python tests; no bug found).
 - Push 232: odd request headers sweep (Python test; no bug found).
+- Push 233: parallel return requests and parallel seller approve/received give one return, one refund and a balanced ledger (Python test; no bug found).

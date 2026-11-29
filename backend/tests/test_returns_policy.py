@@ -301,3 +301,30 @@ async def test_category_size_guide_shows_on_product_page_and_is_inherited(client
     for bad in ("Size|Chest", "Size|Chest\nS", "A|B\n" + "\n".join(f"{i}|x" for i in range(40))):
         r = await admin.put(f"/api/admin/categories/{categories['shirts']}", own | {"size_guide": bad})
         assert r.status_code in (400, 422), bad
+
+
+async def test_parallel_return_requests_and_seller_actions_refund_and_book_the_ledger_once(client, admin, categories):
+    import asyncio
+    from sqlalchemy import func, select
+
+    from app.db import SessionLocal
+    from app.models import ReturnRequest
+    from app.models.extended import LedgerEntry
+
+    tn, buyer, o, sub_id, *_ = await delivered_order(client, admin, categories, qty=2, phone="9500000191")
+    line = (await returnable(buyer, o["id"], sub_id))[0]
+    body = {"sub_order_id": sub_id, "items": [{"order_item_id": line["order_item_id"], "qty": 2}], "reason": "size_fit", "refund_upi": "priya@okaxis"}
+    asks = await asyncio.gather(*[buyer.post("/api/returns", body) for _ in range(4)])
+    assert sum(1 for r in asks if r.status_code == 201) == 1, [r.status_code for r in asks]
+    assert all(r.status_code < 500 for r in asks)
+    rid = next(r for r in asks if r.status_code == 201).json()["id"]
+    async with SessionLocal() as s:
+        assert (await s.execute(select(func.count()).select_from(ReturnRequest).where(ReturnRequest.sub_order_id == uuid.UUID(sub_id)))).scalar_one() == 1
+    approves = await asyncio.gather(*[tn.post(f"/api/seller/returns/{rid}", {"action": "approve"}) for _ in range(3)])
+    assert sum(1 for r in approves if r.status_code == 200) == 1, [r.status_code for r in approves]
+    receives = await asyncio.gather(*[tn.post(f"/api/seller/returns/{rid}", {"action": "received"}) for _ in range(3)])
+    assert sum(1 for r in receives if r.status_code == 200) == 1, [r.status_code for r in receives]
+    assert all(r.status_code < 500 for r in approves + receives)
+    async with SessionLocal() as s:
+        total = (await s.execute(select(func.coalesce(func.sum(LedgerEntry.amount), 0)).where(LedgerEntry.kind != "cod_collected"))).scalar_one()
+        assert total == 0
