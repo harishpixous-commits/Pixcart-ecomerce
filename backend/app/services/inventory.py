@@ -203,7 +203,7 @@ async def warehouse_summary(session: AsyncSession, seller_id: uuid.UUID) -> list
         {
             "id": str(w.id), "code": w.code, "name": w.name, "line1": w.line1, "line2": w.line2, "city": w.city,
             "state_code": w.state_code, "pincode": w.pincode, "contact_name": w.contact_name, "contact_phone": w.contact_phone,
-            "gstin": w.gstin, "is_default": w.is_default, "is_active": w.is_active, "units": int(units), "skus": int(skus),
+            "gstin": w.gstin, "is_default": w.is_default, "is_active": w.is_active, "pickup_enabled": w.pickup_enabled, "pickup_hours": w.pickup_hours, "units": int(units), "skus": int(skus),
         }
         for w, units, skus in rows
     ]

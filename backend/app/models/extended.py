@@ -43,6 +43,9 @@ class Warehouse(IdMixin, TimestampMixin, Base):
     gstin: Mapped[str] = mapped_column(String(15), default="")  # needed when the state differs from the seller's GSTIN
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # customers may collect their order from here (only when the marketplace "store pickup" switch is on)
+    pickup_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    pickup_hours: Mapped[str] = mapped_column(String(120), default="", server_default="")
     shiprocket_pickup_name: Mapped[str] = mapped_column(String(40), default="")
     # map position for the delivery fleet (set by the seller, or learnt the first time a partner reaches the store)
     lat: Mapped[float | None] = mapped_column(Numeric(9, 6))

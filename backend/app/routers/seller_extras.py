@@ -112,6 +112,8 @@ class WarehouseIn(BaseModel):
     contact_phone: str = ""
     gstin: str = ""
     is_active: bool = True
+    pickup_enabled: bool = False
+    pickup_hours: str = Field(default="", max_length=120)
 
     @field_validator("state_code")
     @classmethod
