@@ -12,12 +12,12 @@ public class OddQueriesTests(ApiFactory f) : ApiTest(f)
     private static readonly string[] Odd = ["-1", "0", "99999999999999999999", new string('x', 3000), "a%00b", "%00", "abc", "1.5e9", "null", "[]", "2026-13-45", "' OR 1=1 --"];
     private static readonly string[] Names = ["q", "limit", "page", "sort", "status", "days", "from", "to", "id", "category", "min_price", "max_price", "per_page", "offset", "order"];
 
-    private async Task<(int Sent, List<string> Bad)> Sweep(Api who, bool admin)
+    private async Task<(int Sent, List<string> Bad)> Sweep(Api who, bool admin, string? prefix = null)
     {
         var routes = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Contains("GET"))
             .Select(e => "/" + (e.RoutePattern.RawText ?? "").TrimStart('/'))
-            .Where(p => p.StartsWith("/api", StringComparison.OrdinalIgnoreCase) && p.Contains("/admin", StringComparison.OrdinalIgnoreCase) == admin && !Skip.Any(s => p.Contains(s, StringComparison.OrdinalIgnoreCase)))
+            .Where(p => p.StartsWith("/api", StringComparison.OrdinalIgnoreCase) && (prefix != null ? p.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) : p.Contains("/admin", StringComparison.OrdinalIgnoreCase) == admin) && !Skip.Any(s => p.Contains(s, StringComparison.OrdinalIgnoreCase)))
             .Distinct().ToList();
         int sent = 0; var bad = new List<string>();
         foreach (var path in routes)
@@ -51,6 +51,15 @@ public class OddQueriesTests(ApiFactory f) : ApiTest(f)
     {
         var (sent, bad) = await Sweep(await LoginPhone("9880000126", "Query Fuzz"), false);
         Assert.True(sent > 300, $"only {sent} requests");
+        Assert.True(bad.Count == 0, string.Join("; ", bad.Take(40)));
+    }
+
+    [Fact]
+    public async Task Seller_read_routes_never_server_error_on_odd_queries()
+    {
+        await CheckoutRulesTests.ShirtInStock("9400000792", "fuzz-seller-q");
+        var (sent, bad) = await Sweep(await LoginPhone("9400000792", "Query Seller"), false, "/api/seller");
+        Assert.True(sent > 100, $"only {sent} requests");
         Assert.True(bad.Count == 0, string.Join("; ", bad.Take(40)));
     }
 }

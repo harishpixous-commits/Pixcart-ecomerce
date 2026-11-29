@@ -3422,5 +3422,40 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
             Assert.Equal(400, (await admin.Put("/api/admin/settings", body)).Status);
     }
 
+    [Fact]
+    public async Task An_approved_delivery_partner_never_gets_a_server_error_from_odd_bodies_or_queries()
+    {
+        var admin = await Admin();
+        var zoneId = Guid.NewGuid().ToString();
+        await ApiFactory.DbExecAsync("INSERT INTO delivery_zones (id, name, city, pincodes, is_active) VALUES (@zoneId, 'Chennai Fuzz', 'Chennai', '[\"600001\"]', 1)", new { zoneId });
+        var (rider, _) = await ReadyPartnerAsync(admin, "9600000791", "Fuzz Rider", zoneId, 13.0830, 80.2710);
+        var routes = Factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .SelectMany(e => (e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? []).Select(m => (Method: m, Path: "/" + (e.RoutePattern.RawText ?? "").TrimStart('/'))))
+            .Where(r => r.Path.StartsWith("/api/delivery/", StringComparison.OrdinalIgnoreCase) && !r.Path.Contains("/admin", StringComparison.OrdinalIgnoreCase) && !r.Path.Contains("/docs/", StringComparison.OrdinalIgnoreCase) && !r.Path.Contains("register", StringComparison.OrdinalIgnoreCase))
+            .Distinct().ToList();
+        var bodies = new object[] { new { }, new { name = new string('x', 100_000), lat = 1e308, lng = "z", code = "\u0000", online = "maybe", reason = new string('r', 50_000) }, new object[] { }, new { id = (string?)null, lat = -1e308, lng = double.NaN.ToString(), amount_paise = -100_000_000_000_000_000L } };
+        var odd = new[] { "-1", "0", "99999999999999999999", new string('x', 3000), "%00", "abc", "' OR 1=1 --" };
+        int sent = 0; var bad = new List<string>();
+        foreach (var (method, path) in routes)
+        {
+            var url = System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]+\}", "00000000-0000-0000-0000-000000000000");
+            if (method == "GET")
+                foreach (var v in odd)
+                {
+                    var qs = string.Join("&", new[] { "limit", "page", "status", "days", "from", "to", "lat", "lng" }.Select(n => $"{n}={v}"));
+                    var r = await rider.B.Get($"{url}?{qs}", rider.Token); sent++;
+                    if (r.Status >= 500) bad.Add($"GET {path} {r.Status}");
+                }
+            else if (method is "POST" or "PUT" or "PATCH")
+                foreach (var body in bodies)
+                {
+                    var r = await rider.B.SendAsync(new HttpMethod(method), url, body, rider.Token); sent++;
+                    if (r.Status >= 500) bad.Add($"{method} {path} {r.Status} {System.Text.Json.JsonSerializer.Serialize(body)[..Math.Min(90, System.Text.Json.JsonSerializer.Serialize(body).Length)]} {r.Text[..Math.Min(150, r.Text.Length)]}");
+                }
+        }
+        Assert.True(sent > 50, $"only {sent} requests");
+        Assert.True(bad.Count == 0, string.Join("; ", bad.Distinct().Take(30)));
+    }
+
     private Task<Res> Anon(string url) => Factory.Browser().Get(url);
 }

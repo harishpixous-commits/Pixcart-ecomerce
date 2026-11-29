@@ -186,7 +186,7 @@ public sealed partial class BodyRulesFilter : IAsyncResourceFilter
                 decimal n;
                 if (value.ValueKind == JsonValueKind.Number)
                 {
-                    n = value.GetDecimal();
+                    if (!value.TryGetDecimal(out n)) { errors.Add((loc, Bounds(schema, value.GetDouble() > 0 ? decimal.MaxValue : decimal.MinValue) ?? "must be a number of reasonable size")); return; }
                     if (n != decimal.Truncate(n)) { errors.Add((loc, "Input should be a valid integer, got a number with a fractional part")); return; }
                 }
                 else if (value.ValueKind is JsonValueKind.True or JsonValueKind.False) n = value.ValueKind == JsonValueKind.True ? 1 : 0;
@@ -199,7 +199,10 @@ public sealed partial class BodyRulesFilter : IAsyncResourceFilter
             case "number":
             {
                 decimal n;
-                if (value.ValueKind == JsonValueKind.Number) n = value.GetDecimal();
+                if (value.ValueKind == JsonValueKind.Number)
+                {
+                    if (!value.TryGetDecimal(out n)) { errors.Add((loc, Bounds(schema, value.GetDouble() > 0 ? decimal.MaxValue : decimal.MinValue) ?? "must be a number of reasonable size")); return; }
+                }
                 else if (value.ValueKind is JsonValueKind.True or JsonValueKind.False) n = value.ValueKind == JsonValueKind.True ? 1 : 0;
                 else if (value.ValueKind == JsonValueKind.String && decimal.TryParse(value.GetString()!.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var p)) n = p;
                 else { errors.Add((loc, "must be a number")); return; }
