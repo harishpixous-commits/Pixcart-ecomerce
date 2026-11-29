@@ -291,4 +291,16 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(422, over.Status);
         Assert.True(await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM reviews WHERE user_id = @id", new { id = u.Id }) <= 1);
     }
+
+    [Fact]
+    public async Task The_same_push_token_registered_at_once_by_two_people_never_gives_a_server_error()
+    {
+        var a = await LoginPhone("9880000804", "Push A");
+        var b = await LoginPhone("9880000805", "Push B");
+        var token = new string('t', 40);
+        var calls = Enumerable.Range(0, 6).Select(i => (i % 2 == 0 ? a : b).Post("/api/push/tokens", new { token, platform = "android", app = "shop" }));
+        var results = await Task.WhenAll(calls);
+        Assert.All(results, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM push_tokens WHERE token = @token", new { token }));
+    }
 }
