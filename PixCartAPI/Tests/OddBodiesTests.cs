@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.AspNetCore.Http;
@@ -19,7 +20,7 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         new { id = (string?)null, value = (string?)null, enabled = "maybe", amount_paise = -100_000_000_000_000_000L },
     ];
 
-    private async Task<(int Sent, List<string> Bad)> Sweep(Api who, bool admin, string? prefix = null)
+    private async Task<(int Sent, List<string> Bad)> Sweep(Api who, bool admin, string? prefix = null, object[]? bodies = null)
     {
         var routes = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Where(m => m is "POST" or "PUT" or "PATCH").Select(m => (Method: m, Path: "/" + (e.RoutePattern.RawText ?? "").TrimStart('/'))))
@@ -29,7 +30,7 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         foreach (var (method, path) in routes)
         {
             var url = System.Text.RegularExpressions.Regex.Replace(path, @"\{[^}]+\}", "00000000-0000-0000-0000-000000000000");
-            foreach (var body in Bodies)
+            foreach (var body in bodies ?? Bodies)
             {
                 try
                 {
@@ -133,5 +134,45 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
             }
         Assert.True(sent > 500, $"only {sent} requests");
         Assert.True(bad.Count == 0, string.Join("; ", bad.Distinct().Take(30)));
+    }
+
+    private static readonly string Fancy = "😀👩‍👩‍👧 \u202Eevil\u202C مرحبا 你好 தமிழ் \U0001F9D1\u200D\U0001F4BB \u0301\u0301";
+    private static readonly object[] UnicodeBodies =
+    [
+        new { name = Fancy, title = Fancy, label = Fancy, comment = Fancy, text = Fancy, note = Fancy, reason = Fancy, message = Fancy, description = Fancy, code = Fancy, query = Fancy, q = Fancy, line1 = Fancy, city = Fancy, display_name = Fancy, subject = Fancy, body = Fancy },
+        new { name = string.Concat(Enumerable.Repeat("😀", 5000)), title = string.Concat(Enumerable.Repeat("\u202E", 3000)), text = string.Concat(Enumerable.Repeat("a\u0301", 20000)), note = "\uD800 lone surrogate", reason = "\uFFFF\uFFFE" },
+    ];
+
+    [Fact]
+    public async Task Emoji_right_to_left_and_odd_unicode_text_never_server_error_on_any_write_route()
+    {
+        await CheckoutRulesTests.ShirtInStock("9400000795", "fuzz-unicode");
+        int total = 0; var bad = new List<string>();
+        foreach (var (who, admin, prefix) in new (Api, bool, string?)[] { (await Admin(), true, null), (await LoginPhone("9400000795", "Unicode Seller"), false, "/api/seller"), (await LoginPhone("9880000796", "Unicode Customer"), false, null) })
+        {
+            var (sent, b) = await Sweep(who, admin, prefix, UnicodeBodies);
+            total += sent; bad.AddRange(b);
+        }
+        Assert.True(total > 500, $"only {total} requests");
+        Assert.True(bad.Count == 0, string.Join("; ", bad.Distinct().Take(30)));
+    }
+
+    [Fact]
+    public async Task Emoji_and_other_scripts_are_saved_and_read_back_unchanged()
+    {
+        var text = "Priya 😀 தமிழ் 你好 مرحبا 👩‍👩‍👧";
+        var u = await LoginPhone("9880000797", "Round Trip");
+        var add = await u.Post("/api/addresses", new { full_name = text, phone = "9876500000", line1 = "4 Lake View St 🏠", city = "Chennai", state_code = "33", pincode = "600028" });
+        Assert.True(add.Status == 201, add.ToString());
+        var got = (await u.Get("/api/addresses")).Json;
+        var first = (got is JsonArray ? got : got["items"])![0]!;
+        Assert.Equal(text, first["full_name"]!.GetValue<string>());
+        Assert.Equal("4 Lake View St 🏠", first["line1"]!.GetValue<string>());
+        var t = await u.Post("/api/support/tickets", new { category = "order", subject = "Need help 🙏", message = text });
+        Assert.True(t.Status == 201, t.ToString());
+        var back = (await u.Get($"/api/support/tickets/{t.Json["id"]!.GetValue<string>()}")).Json;
+        static IEnumerable<string> Strings(JsonNode? n) => n switch { JsonValue v when v.TryGetValue<string>(out var x) => [x], JsonObject o => o.SelectMany(kv => Strings(kv.Value)), JsonArray arr => arr.SelectMany(Strings), _ => [] };
+        Assert.Contains(text, Strings(back));
+        Assert.Contains("Need help 🙏", Strings(back));
     }
 }
