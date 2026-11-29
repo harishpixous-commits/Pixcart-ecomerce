@@ -1027,4 +1027,14 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(ok * 5000L, used);
         Assert.Equal(20000L - used, bal);
     }
+
+    [Fact]
+    public async Task Same_role_created_five_times_at_once_gives_one_role()
+    {
+        var admin = await Admin();
+        var res = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => admin.Post("/api/admin/roles", new { name = "Night desk", permissions = new[] { "orders" } })));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, res.Count(x => x.Status == 201));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM admin_roles WHERE LOWER(name) = 'night desk'"));
+    }
 }
