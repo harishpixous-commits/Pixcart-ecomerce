@@ -67,8 +67,17 @@ def _role_out(r: AdminRole, counts: dict[str, int]) -> dict:
 
 
 @router.get("/permissions")
-async def permission_catalog(admin: Perm("staff")) -> dict:
-    return {"items": [{"code": p.code, "label": p.label, "group": p.group, "description": p.description, "sensitive": p.sensitive} for p in CATALOG]}
+async def permission_catalog(admin: Perm("staff"), session: SessionDep) -> dict:
+    """The permissions to tick. ``module_on`` is false when the feature behind a permission is switched off in Admin
+    (delivery fleet, website assistant): the role can still hold it, the editor shows it as off."""
+    from app.services import delivery_settings
+    from app.shop_assistant import settings as sa_settings
+
+    on = {"delivery": bool((await delivery_settings.get(session))["enabled"])}
+    sa = bool((await sa_settings.get(session)).get("enabled", True))
+    on.update({"shop_assistant": sa, "shop_assistant_kb": sa, "shop_assistant_chats": sa})
+    return {"items": [{"code": p.code, "label": p.label, "group": p.group, "description": p.description, "sensitive": p.sensitive,
+                       "module_on": on.get(p.code, True)} for p in CATALOG]}
 
 
 @router.get("/permission-bundles")

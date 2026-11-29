@@ -15,7 +15,7 @@ type Staff = {
   items: { id: string; name: string; email: string; role: string; role_name: string; is_active: boolean; is_you: boolean; totp_enabled: boolean; last_login_at: string | null }[];
 };
 type Role = { code: string; name: string; description: string; permissions: string[]; is_locked: boolean; staff_count: number };
-type Perm = { code: string; label: string; group: string; description: string; sensitive: boolean };
+type Perm = { code: string; label: string; group: string; description: string; sensitive: boolean; module_on?: boolean };
 type Bundle = { code: string; name: string; description: string; permissions: string[] };
 type Draft = { code: string | null; name: string; description: string; permissions: string[] };
 
@@ -223,7 +223,7 @@ export default function StaffPage() {
                       <label key={p.code} className={`flex items-start gap-2 py-1 ${blocked ? "opacity-50" : ""}`}>
                         <input type="checkbox" className="mt-1" disabled={blocked || p.code === "dashboard"} checked={draft.permissions.includes(p.code)}
                           onChange={(e) => setDraft({ ...draft, permissions: e.target.checked ? [...draft.permissions, p.code] : draft.permissions.filter((x) => x !== p.code) })} />
-                        <span><span className="font-medium">{p.label}</span>{p.sensitive && <ShieldAlert className="ml-1 inline h-3.5 w-3.5 text-amber-600" aria-label="Sensitive" />}<span className="block text-xs text-ink-faint">{p.description}</span></span>
+                        <span><span className="font-medium">{p.label}</span>{p.module_on === false && <span className="ml-2 rounded bg-mist px-1.5 text-xs text-ink-faint">feature is off</span>}{p.sensitive && <ShieldAlert className="ml-1 inline h-3.5 w-3.5 text-amber-600" aria-label="Sensitive" />}<span className="block text-xs text-ink-faint">{p.description}</span></span>
                       </label>
                     );
                   })}

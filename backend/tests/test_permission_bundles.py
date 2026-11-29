@@ -36,3 +36,14 @@ async def test_a_bundle_cannot_hand_out_permissions_the_person_lacks(admin, clie
     assert r.status_code == 403 and "payouts" in r.text
     # order_desk also needs customers and support, which they lack
     assert (await client.post("/api/admin/roles", json={"name": "Desk copy", "bundles": ["order_desk"]}, headers=h)).status_code == 403
+
+
+async def test_the_permission_list_says_when_the_feature_behind_a_permission_is_off(admin):
+    def flags(r):
+        return {p["code"]: p["module_on"] for p in r.json()["items"]}
+
+    assert all(flags(await admin.get("/api/admin/permissions")).values())
+    assert (await admin.put("/api/admin/shop-assistant/settings", {"enabled": False})).status_code == 200
+    f = flags(await admin.get("/api/admin/permissions"))
+    assert f["shop_assistant"] is False and f["shop_assistant_kb"] is False and f["shop_assistant_chats"] is False
+    assert f["orders"] is True and f["delivery"] is True
