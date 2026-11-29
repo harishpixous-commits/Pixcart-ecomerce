@@ -5,7 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 
 from app.core.deps import CurrentUser, SessionDep
 from app.core.errors import ApiError, NotFound
@@ -105,6 +105,7 @@ async def list_addresses(user: CurrentUser, session: SessionDep) -> list[dict]:
 
 @router.post("", status_code=201)
 async def create_address(body: AddressIn, user: CurrentUser, session: SessionDep) -> dict:
+    await _one_at_a_time(session, user.id)
     count = (
         await session.execute(select(func.count()).select_from(Address).where(Address.user_id == user.id, Address.is_deleted.is_(False)))
     ).scalar_one()
@@ -117,6 +118,12 @@ async def create_address(body: AddressIn, user: CurrentUser, session: SessionDep
     session.add(a)
     await session.commit()
     return address_out(a)
+
+
+async def _one_at_a_time(session, user_id: uuid.UUID) -> None:
+    """Address changes for one person queue up (lock released at commit), so two taps never leave two defaults."""
+    if session.bind.dialect.name == "postgresql":
+        await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"addr:{user_id}"})
 
 
 def _coords(data: dict) -> dict:
@@ -158,6 +165,7 @@ async def set_location(address_id: uuid.UUID, body: LocationIn, user: CurrentUse
 
 @router.put("/{address_id}")
 async def update_address(address_id: uuid.UUID, body: AddressIn, user: CurrentUser, session: SessionDep) -> dict:
+    await _one_at_a_time(session, user.id)
     a = await get_owned_address(session, user.id, address_id)
     for k, v in _coords(body.model_dump(exclude={"is_default"})).items():
         setattr(a, k, v)

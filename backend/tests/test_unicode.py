@@ -1,6 +1,8 @@
 """Emoji and other scripts are saved and read back unchanged; odd Unicode never ends as a server error."""
 import re
 
+from app.db import SessionLocal
+
 from tests.conftest import login_phone
 
 TEXT = "Priya 😀 தமிழ் 你好 مرحبا 👩‍👩‍👧"
@@ -82,3 +84,45 @@ async def test_odd_request_headers_never_server_error(client, categories):
                 bad.append((p, list(h)[0], r.status_code))
     assert n > 500
     assert not bad, bad[:20]
+
+
+async def test_saving_the_same_product_many_times_at_once_is_not_a_server_error(client, admin, categories):
+    import asyncio
+
+    from tests.test_phase2_money import setup
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    u = await login_phone(client, "9880000800", name="Wish Racer")
+    results = await asyncio.gather(*[u.put(f"/api/wishlist/{shirt['id']}") for _ in range(8)])
+    assert all(r.status_code == 200 for r in results), [r.status_code for r in results]
+    assert len((await u.get("/api/wishlist")).json()["items"]) == 1
+
+
+async def test_the_same_action_many_times_at_once_is_never_a_server_error(client, admin, categories):
+    import asyncio
+
+    from tests.test_phase2_money import setup
+    tn, ka, shirt, phone = await setup(client, admin, categories)
+    slug, vid = shirt["slug"], shirt["variants"][0]["id"]
+    asker = await login_phone(client, "9880000810", name="Asker")
+    q = (await asker.post(f"/api/catalog/products/{slug}/questions", {"text": "Is this shirt pure cotton or a blend?"})).json()
+    ans = (await tn.post(f"/api/seller/questions/{q['id']}/answer", {"text": "Pure handloom cotton, pre-washed."})).json()
+    u = await login_phone(client, "9880000811", name="Racer")
+    calls = {
+        "cart add": lambda: u.post("/api/cart/items", {"variant_id": vid, "qty": 1}),
+        "stock alert": lambda: u.post("/api/alerts/stock", {"variant_id": vid}),
+        "helpful vote": lambda: u.post(f"/api/answers/{ans['id']}/helpful"),
+        "report": lambda: u.post("/api/qa/report", {"kind": "question", "id": q["id"]}),
+        "review": lambda: u.put(f"/api/catalog/products/{slug}/reviews", {"rating": 5, "title": "Great", "body": "Lovely shirt, fits well."}),
+        "address": lambda: u.post("/api/addresses", {"full_name": "Priya S", "phone": "9876500000", "line1": "4 Lake View St", "city": "Chennai", "state_code": "33", "pincode": "600028", "is_default": True}),
+        "coupon check": lambda: u.get("/api/cart"),
+    }
+    bad = {}
+    for name, call in calls.items():
+        res = await asyncio.gather(*[call() for _ in range(8)])
+        if any(r.status_code >= 500 for r in res):
+            bad[name] = [r.status_code for r in res]
+    assert not bad, bad
+    async with SessionLocal() as s:
+        from sqlalchemy import func, select
+        from app.models import Address
+        assert (await s.execute(select(func.count()).select_from(Address).where(Address.is_default.is_(True)))).scalar_one() == 1

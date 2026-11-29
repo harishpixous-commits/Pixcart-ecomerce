@@ -11,6 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, File, Query, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func, select, update
 
 from app.config import settings
@@ -127,7 +128,10 @@ async def wishlist_add(product_id: uuid.UUID, user: CurrentUser, session: Sessio
             raise ApiError("Your wishlist is full (200 items)", "wishlist_full")
         product = await session.get(Product, product_id)
         session.add(WishlistItem(user_id=user.id, product_id=product_id, created_at=utcnow(), price_at_add=product.price_from if product else None))
-        await session.commit()
+        try:
+            await session.commit()
+        except IntegrityError:  # the same product saved twice at the same moment: it is already on the list
+            await session.rollback()
     return {"ok": True}
 
 

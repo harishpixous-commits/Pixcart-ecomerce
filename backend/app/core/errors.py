@@ -60,10 +60,22 @@ def _body(code: str, message: str, fields: dict[str, Any] | None = None) -> dict
     return {"error": {"code": code, "message": message, "fields": fields or {}}}
 
 
+from sqlalchemy.exc import IntegrityError  # noqa: E402
+
+
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def _api_error(_: Request, exc: ApiError) -> JSONResponse:
         return JSONResponse(_body(exc.code, exc.message, exc.fields), status_code=exc.status_code)
+
+    @app.exception_handler(IntegrityError)
+    async def _unique_race(_: Request, exc: IntegrityError) -> JSONResponse:
+        """Two requests that create the same row at the same moment: the second finds it already there. That is a plain
+        "already done", not a server fault. Any other database refusal stays a server error."""
+        cause = getattr(exc.orig, "__cause__", None) or exc.orig
+        if getattr(cause, "sqlstate", None) == "23505" or "UniqueViolation" in type(cause).__name__ or "unique" in str(exc.orig).lower():
+            return JSONResponse(_body("already_done", "That was just done by another request. Please refresh and check.", {}), status_code=409)
+        return JSONResponse(_body("server_error", "Something went wrong. Please try again.", {}), status_code=500)
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:

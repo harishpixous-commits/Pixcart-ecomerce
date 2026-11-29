@@ -100,19 +100,32 @@ async def get_cart(user: CurrentUser, session: SessionDep) -> dict:
     return await _view(session, user)
 
 
+async def _set_once_more_on_race(session, user, variant_id, qty, add: bool = False):
+    """Taps on "Add to cart" at the same moment all try to create the line; the others wait for the first, find it and add to it."""
+    from sqlalchemy.exc import IntegrityError
+    for attempt in range(5):
+        try:
+            note = await _set(session, user, variant_id, qty, add=add)
+            await session.commit()
+            return note
+        except IntegrityError:
+            await session.rollback()
+            if attempt == 4:
+                raise
+            await session.refresh(user)  # the rollback expired it
+
+
 @router.post("/items")
 async def add_item(body: SetQty, user: CurrentUser, session: SessionDep) -> dict:
     if body.qty < 1:
         raise ApiError("Quantity must be at least 1", "invalid_qty")
-    note = await _set(session, user, body.variant_id, body.qty, add=True)
-    await session.commit()
+    note = await _set_once_more_on_race(session, user, body.variant_id, body.qty, add=True)
     return {**(await _view(session, user)), "notice": note}
 
 
 @router.put("/items")
 async def set_item(body: SetQty, user: CurrentUser, session: SessionDep) -> dict:
-    note = await _set(session, user, body.variant_id, body.qty)
-    await session.commit()
+    note = await _set_once_more_on_race(session, user, body.variant_id, body.qty)
     return {**(await _view(session, user)), "notice": note}
 
 
