@@ -143,3 +143,43 @@ async def test_overlapping_csv_bulk_edits_in_opposite_row_order_never_fail(clien
     async with SessionLocal() as s:
         stocks = {v.stock for v in (await s.execute(_select(Variant).where(Variant.id.in_(ids)))).scalars()}
     assert stocks == {25}
+
+
+async def test_unconfirmed_sweep_run_by_workers_and_customer_cancels_at_once_never_fail(client, admin, categories):
+    from datetime import timedelta
+
+    from sqlalchemy import select, update
+
+    from app.db import utcnow
+    from app.models import SubOrder
+    from app.services.orders import cancel_unconfirmed
+    from tests.test_phase2_money import setup
+
+    tn, _ka, shirt, _ = await setup(client, admin, categories)
+    vid = shirt["variants"][0]["id"]
+    buyers, order_ids = [], []
+    for i in range(5):
+        b = await login_phone(client, f"96000008{i:02d}")
+        addr = await add_address(b, state="33")
+        await b.post("/api/cart/items", {"variant_id": vid, "qty": 1})
+        o = (await b.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()})).json()["order"]
+        buyers.append(b)
+        order_ids.append(o["id"])
+    async with SessionLocal() as s:
+        await s.execute(update(SubOrder).values(created_at=utcnow() - timedelta(hours=80)))
+        await s.commit()
+
+    async def sweep():
+        try:
+            async with SessionLocal() as s:
+                await cancel_unconfirmed(s)
+            return "ok"
+        except Exception as exc:  # noqa: BLE001
+            return repr(exc)[:200]
+
+    res = await asyncio.gather(sweep(), sweep(), sweep(), *[b.post(f"/api/orders/{oid}/cancel", {"reason": "Changed my mind"}) for b, oid in zip(buyers, order_ids, strict=True)])
+    bad = [r if isinstance(r, str) else (r.status_code, r.text[:150]) for r in res if (r != "ok" if isinstance(r, str) else r.status_code >= 500)]
+    assert not bad, bad
+    async with SessionLocal() as s:
+        stock = (await s.execute(select(Variant.stock).where(Variant.id == uuid.UUID(vid)))).scalar_one()
+    assert stock == 10
