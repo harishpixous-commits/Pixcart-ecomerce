@@ -915,4 +915,20 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
             owner.Post($"/api/seller/returns/{rid}", new { action = "received" }));
         Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
     }
+
+    [Fact]
+    public async Task Address_edit_delete_and_default_while_ordering_never_give_a_server_error()
+    {
+        var (variantId, _, _) = await CheckoutRulesTests.ShirtInStock("9400000881", "addr-race-shirt");
+        var buyer = await LoginPhone("9620000881", "Address Racer");
+        var a1 = await AddAddress(buyer, state: "33");
+        var a2 = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        object Body(string name, string line) => new { full_name = name, phone = "9876500000", line1 = line, city = "Coimbatore", state_code = "33", pincode = "641001", is_default = true };
+        var res = await Task.WhenAll(
+            buyer.Post("/api/orders", new { address_id = a1, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") }),
+            buyer.Delete($"/api/addresses/{a1}"), buyer.Delete($"/api/addresses/{a1}"),
+            buyer.Put($"/api/addresses/{a2}", Body("Racer One", "12 Race Road")), buyer.Put($"/api/addresses/{a1}", Body("Racer Two", "1 Work Street")));
+        Assert.All(res, x => Assert.True(x.Status < 500, x.ToString()));
+    }
 }
