@@ -209,6 +209,28 @@ public class DeliveryTrackingTests(ApiFactory factory) : ApiTest(factory)
         Assert.Contains(await ApiFactory.DbScalarAsync<string>("SELECT status FROM sub_orders WHERE id = @id", new { id = package.PackageId }), new[] { "shipped", "delivered", "cancelled" });
     }
 
+    [Fact]
+    public async Task Offer_expiry_sweeps_and_partner_accepts_at_once_never_fail_with_a_server_error()
+    {
+        var shopper = await LoginPhone("9882000101", "Sweep Shopper");
+        var jobs = new List<(Api Partner, Guid Trip)>();
+        for (var n = 0; n < 4; n++)
+        {
+            var package = await SeedFleetPackageAsync(shopper, "98832" + new string((char)(48 + n), 5), packageStatus: "packed", tripStatus: "offered");
+            await ApiFactory.DbExecAsync("UPDATE delivery_assignments SET accepted_at = NULL, assigned_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 10 MINUTE), expires_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 1 MINUTE) WHERE id = @id", new { id = package.TripId });
+            jobs.Add((LastPartner!, package.TripId));
+        }
+        async Task<string> Sweep()
+        {
+            try { using var scope = Factory.Services.CreateScope(); await scope.ServiceProvider.GetRequiredService<IDeliveryFleetBAL>().SweepExpiredAsync(); return "ok"; }
+            catch (Exception e) { return e.Message; }
+        }
+        var tasks = new List<Task<string>> { Sweep(), Sweep() };
+        tasks.AddRange(jobs.Select(j => j.Partner.Post($"/api/delivery/offers/{j.Trip}/accept").ContinueWith(t => t.Result.Status >= 500 ? t.Result.ToString() : "ok")));
+        var all = await Task.WhenAll(tasks);
+        Assert.All(all, x => Assert.Equal("ok", x));
+    }
+
     /// <summary>An order with one package carried by our delivery fleet, a partner and that partner's trip.</summary>
     private Api? LastPartner;
 

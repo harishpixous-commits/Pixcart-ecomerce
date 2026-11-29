@@ -709,9 +709,17 @@ public partial class DeliveryFleetBAL(
     private async Task<int> SweepAsync(IUnitOfWork uow)
     {
         var now = DateTimeFunctions.UtcNow();
-        var rows = (await fleet.ExpiredOffersAsync(now, uow)).ToList();
-        if (rows.Count == 0) return 0;
+        var plain = (await fleet.ExpiredOffersPlainAsync(now, uow)).ToList();
+        if (plain.Count == 0) return 0;
         var cfg = await deliverySettings.GetAsync();
+        var rows = new List<DeliveryAssignmentModel>();
+        foreach (var p in plain)
+        {
+            // order, package, then trip: the order a partner's tap, staff and the customer take them in; read again under the lock
+            await orders.OrderForUpdateAsync(p.OrderId, uow);
+            await orders.SubForUpdateAsync(p.SubOrderId, uow);
+            if (await fleet.AssignmentForUpdateAsync(p.Id, uow) is { Status: "offered" } a0 && a0.ExpiresAt < now) rows.Add(a0);
+        }
         foreach (var a in rows)
         {
             await EndAsync(a, "expired", "Not accepted in time", uow);

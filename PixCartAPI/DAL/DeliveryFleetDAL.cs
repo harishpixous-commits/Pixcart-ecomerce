@@ -60,6 +60,11 @@ public partial class DeliveryFleetDAL(IMySqlDapperHelper db)
             "SELECT * FROM delivery_assignments WHERE status = 'offered' AND expires_at < @now FOR UPDATE SKIP LOCKED",
             new { now });
 
+    /// <summary>Expired offers read without locks; the caller locks each one in the order, package, trip order.</summary>
+    public Task<IEnumerable<DeliveryAssignmentModel>> ExpiredOffersPlainAsync(DateTime now, IUnitOfWork uow) =>
+        uow.QueryAsync<DeliveryAssignmentModel>(
+            "SELECT * FROM delivery_assignments WHERE status = 'offered' AND expires_at < @now ORDER BY assigned_at LIMIT 100", new { now });
+
     public Task<IEnumerable<DeliveryAssignmentModel>> LiveOffersAsync(Guid boyId, DateTime now, IUnitOfWork uow) =>
         uow.QueryAsync<DeliveryAssignmentModel>(
             "SELECT * FROM delivery_assignments WHERE delivery_boy_id = @boyId AND status = 'offered' AND expires_at > @now ORDER BY assigned_at", new { boyId, now });
