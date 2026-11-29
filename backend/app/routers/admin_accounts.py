@@ -10,7 +10,8 @@ import secrets
 import uuid
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, File, Query, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, select, update
 
@@ -135,6 +136,27 @@ async def create_customer(body: CustomerIn, admin: Perm("customers"), session: S
     audit(session, admin, "user.create", "user", u.id, f"{phone} by staff")
     await session.commit()
     return {"id": str(u.id)}
+
+
+@router.get("/customers/import-template.csv")
+async def customer_import_template(admin: Perm("customers")) -> Response:
+    from app.services.customer_import import template_csv
+
+    return Response(template_csv(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="customer-import-template.csv"'})
+
+
+@router.post("/customers/import")
+async def import_customers(admin: Perm("customers"), session: SessionDep, file: UploadFile = File(...), dry_run: bool = Query(default=True)) -> dict:
+    """Adds customers from a CSV (name, phone, email, marketing, tags, note). Checked first; saved only with dry_run=false.
+    Nobody is messaged. Rows that already exist or look wrong are skipped and listed."""
+    from app.services import customer_import
+
+    data = await file.read(customer_import.CSV_MAX_BYTES + 1)
+    res = await customer_import.import_csv(session, data, dry_run)
+    if res["created"]:
+        audit(session, admin, "user.import", "user", "csv", f"{res['created']} added, {res['skipped']} skipped")
+    await session.commit()
+    return res
 
 
 def _ua(ua: str | None) -> str:
