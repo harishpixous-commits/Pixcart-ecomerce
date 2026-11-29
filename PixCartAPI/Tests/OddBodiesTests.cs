@@ -207,4 +207,44 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.True(sent > 500, $"only {sent} requests");
         Assert.True(bad.Count == 0, string.Join("; ", bad.Distinct().Take(20)));
     }
+
+    [Fact]
+    public async Task Parallel_default_address_switches_leave_exactly_one_default()
+    {
+        var u = await LoginPhone("9880000799", "Default Racer");
+        var ids = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            var r = await u.Post("/api/addresses", new { full_name = "Priya S", phone = "9876500000", line1 = $"{i + 1} Lake View St", city = "Chennai", state_code = "33", pincode = "600028", is_default = false });
+            Assert.True(r.Status == 201, r.ToString());
+            ids.Add(r.Json["id"]!.GetValue<string>());
+        }
+        var results = await Task.WhenAll(Enumerable.Range(0, 12).Select(n => u.Put($"/api/addresses/{ids[n % 4]}", new { full_name = "Priya S", phone = "9876500000", line1 = $"{n % 4 + 1} Lake View St", city = "Chennai", state_code = "33", pincode = "600028", is_default = true })));
+        Assert.All(results, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM addresses WHERE user_id = @id AND is_default = 1", new { id = u.Id }));
+    }
+
+    [Fact]
+    public async Task Duplicate_wishlist_adds_at_once_leave_one_entry_and_no_server_error()
+    {
+        var (_, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000796", "fuzz-wish");
+        var u = await LoginPhone("9880000800", "Wish Racer");
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => u.Put($"/api/wishlist/{productId}")));
+        Assert.All(results, x => Assert.True(x.Status == 200 || x.Status == 404, x.ToString()));
+        Assert.True(results.Any(x => x.Status == 200));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM wishlist_items WHERE user_id = @id", new { id = u.Id }));
+    }
+
+    [Fact]
+    public async Task The_same_cart_add_and_stock_alert_at_once_never_give_a_server_error()
+    {
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000797", "fuzz-cart-race");
+        var u = await LoginPhone("9880000801", "Cart Racer");
+        var adds = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => u.Post("/api/cart/items", new { variant_id = variantId, qty = 1 })));
+        Assert.All(adds, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM cart_items WHERE user_id = @id", new { id = u.Id }));
+        var alerts = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => u.Post("/api/alerts/stock", new { variant_id = variantId })));
+        Assert.All(alerts, x => Assert.True(x.Status < 500, x.ToString()));
+        Assert.True(await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM stock_alerts WHERE user_id = @id", new { id = u.Id }) <= 1);
+    }
 }

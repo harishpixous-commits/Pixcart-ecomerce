@@ -231,7 +231,7 @@ public class EngagementDAL(IMySqlDapperHelper db)
         await db.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM stock_alerts WHERE user_id = @userId AND active = 1", new { userId });
 
     public Task InsertStockAlertAsync(Guid userId, Guid variantId) =>
-        db.ExecuteAsync("INSERT INTO stock_alerts (user_id, variant_id, created_at, notified_at, active) VALUES (@userId, @variantId, @now, NULL, 1)",
+        db.ExecuteAsync("INSERT IGNORE INTO stock_alerts (user_id, variant_id, created_at, notified_at, active) VALUES (@userId, @variantId, @now, NULL, 1)",
             new { userId, variantId, now = DateTimeFunctions.UtcNow() });
 
     public Task ReactivateStockAlertAsync(Guid userId, Guid variantId) =>

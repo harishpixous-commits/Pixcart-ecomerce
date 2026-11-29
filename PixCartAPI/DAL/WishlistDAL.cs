@@ -18,7 +18,7 @@ public class WishlistDAL(IMySqlDapperHelper db)
 
     public Task InsertAsync(WishlistItemModel w) =>
         db.ExecuteAsync(
-            "INSERT INTO wishlist_items (user_id, product_id, created_at, price_at_add, alerted_price) VALUES (@UserId, @ProductId, @CreatedAt, @PriceAtAdd, @AlertedPrice)", w);
+            "INSERT IGNORE INTO wishlist_items (user_id, product_id, created_at, price_at_add, alerted_price) VALUES (@UserId, @ProductId, @CreatedAt, @PriceAtAdd, @AlertedPrice)", w);
 
     public Task<int> DeleteAsync(Guid userId, Guid productId) =>
         db.ExecuteAsync("DELETE FROM wishlist_items WHERE user_id = @userId AND product_id = @productId", new { userId, productId });

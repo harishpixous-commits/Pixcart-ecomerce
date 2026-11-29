@@ -52,7 +52,7 @@ public class CartDAL(IMySqlDapperHelper db)
 
     public Task InsertItemAsync(CartItemModel item) =>
         db.ExecuteAsync(
-            "INSERT INTO cart_items (id, user_id, variant_id, qty, created_at, updated_at) VALUES (@Id, @UserId, @VariantId, @Qty, @CreatedAt, @UpdatedAt)", item);
+            "INSERT IGNORE INTO cart_items (id, user_id, variant_id, qty, created_at, updated_at) VALUES (@Id, @UserId, @VariantId, @Qty, @CreatedAt, @UpdatedAt)", item);
 
     public Task UpdateQtyAsync(Guid userId, Guid variantId, int qty) =>
         db.ExecuteAsync(

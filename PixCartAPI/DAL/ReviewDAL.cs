@@ -105,13 +105,14 @@ public class ReviewDAL(IMySqlDapperHelper db)
         await using var uow = await db.BeginAsync();
         var removed = await uow.ExecuteAsync("DELETE FROM review_votes WHERE review_id = @reviewId AND user_id = @userId", new { reviewId, userId });
         var delta = removed > 0 ? -1 : 1;
+        var voted = delta == 1;
         if (delta == 1)
-            await uow.ExecuteAsync("INSERT INTO review_votes (review_id, user_id, created_at) VALUES (@reviewId, @userId, @now)",
+            delta = await uow.ExecuteAsync("INSERT IGNORE INTO review_votes (review_id, user_id, created_at) VALUES (@reviewId, @userId, @now)",
                 new { reviewId, userId, now = DateTimeFunctions.UtcNow() });
         await uow.ExecuteAsync("UPDATE reviews SET helpful_count = GREATEST(helpful_count + @delta, 0) WHERE id = @reviewId", new { reviewId, delta });
         var count = await uow.ExecuteScalarAsync<int>("SELECT helpful_count FROM reviews WHERE id = @reviewId", new { reviewId });
         await uow.CommitAsync();
-        return (delta == 1, count);
+        return (voted, count);
     }
 
     /// <summary>
