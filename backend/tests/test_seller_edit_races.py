@@ -183,3 +183,42 @@ async def test_unconfirmed_sweep_run_by_workers_and_customer_cancels_at_once_nev
     async with SessionLocal() as s:
         stock = (await s.execute(select(Variant.stock).where(Variant.id == uuid.UUID(vid)))).scalar_one()
     assert stock == 10
+
+
+async def test_deal_sync_ending_deals_while_orders_are_placed_never_fails(client, admin, categories):
+    from datetime import timedelta
+
+    from app.db import utcnow
+    from sqlalchemy import select
+
+    from app.models import Deal, Product
+    from app.services import deals as deals_svc
+    from tests.test_phase2_money import setup
+
+    tn, _ka, shirt, _ = await setup(client, admin, categories)
+    vid = uuid.UUID(shirt["variants"][0]["id"])
+    async with SessionLocal() as s:
+        v = (await s.execute(select(Variant).where(Variant.id == vid))).scalar_one()
+        p = (await s.execute(select(Product).where(Product.id == v.product_id))).scalar_one()
+        s.add(Deal(seller_id=p.seller_id, product_id=p.id, variant_id=vid, kind="lightning", deal_price_paise=v.price_paise, regular_price_paise=v.mrp_paise,
+                   starts_at=utcnow() - timedelta(hours=2), ends_at=utcnow() - timedelta(minutes=1), sold_qty=0, status="active", note=""))
+        await s.commit()
+    buyers = []
+    for i in range(6):
+        b = await login_phone(client, f"96000008{50 + i}")
+        addr = await add_address(b, state="33")
+        await b.post("/api/cart/items", {"variant_id": str(vid), "qty": 1})
+        buyers.append((b, addr))
+
+    async def sync():
+        try:
+            async with SessionLocal() as s:
+                await deals_svc.sync(s, force=True)
+                await s.commit()
+            return "ok"
+        except Exception as exc:  # noqa: BLE001
+            return repr(exc)[:200]
+
+    res = await asyncio.gather(sync(), sync(), sync(), *[b.post("/api/orders", {"address_id": a, "payment_method": "cod", "idempotency_key": key()}) for b, a in buyers])
+    bad = [x if isinstance(x, str) else (x.status_code, x.text[:150]) for x in res if (x != "ok" if isinstance(x, str) else x.status_code >= 500)]
+    assert not bad, bad
