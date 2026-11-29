@@ -50,3 +50,30 @@ async def test_approve_reject_and_archive_at_once(client, admin, categories):
     assert not bad, bad
     r = await admin.get(f"/api/admin/products/{pid}")
     assert r.status_code == 200 and r.json()["status"] in {"approved", "rejected", "archived"}
+
+
+async def test_seller_ship_and_every_cancel_at_once_give_no_server_error(client, admin, categories):
+    from app.models import SubOrder
+
+    tn, ka, shirt, cable = await marketplace(client, admin, categories)
+    vid = cable["variants"][0]["id"]
+    buyer = await login_phone(client, "9300000099")
+    addr = await add_address(buyer, state="29")
+    await buyer.post("/api/cart/items", {"variant_id": vid, "qty": 1})
+    r = await buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()})
+    assert r.status_code == 201, r.text
+    order = r.json()["order"]
+    sub_id = (await buyer.get(f"/api/orders/{order['id']}")).json()["sub_orders"][0]["id"]
+    assert (await ka.post(f"/api/seller/orders/{sub_id}/confirm")).status_code == 200
+    assert (await ka.post(f"/api/seller/orders/{sub_id}/pack")).status_code == 200
+    res = await asyncio.gather(
+        ka.post(f"/api/seller/orders/{sub_id}/ship", {"courier_name": "DTDC", "tracking_number": "AWB777"}),
+        ka.post(f"/api/seller/orders/{sub_id}/ship", {"courier_name": "DTDC", "tracking_number": "AWB777"}),
+        ka.post(f"/api/seller/orders/{sub_id}/cancel", {"reason": "out_of_stock"}),
+        admin.post(f"/api/admin/sub-orders/{sub_id}/cancel", {"reason": "Customer asked to cancel"}),
+        buyer.post(f"/api/orders/{order['id']}/cancel", {"reason": "Changed my mind"}),
+    )
+    assert all(x.status_code < 500 for x in res), [(x.status_code, x.text[:120]) for x in res]
+    async with SessionLocal() as s:
+        sub = await s.get(SubOrder, uuid.UUID(sub_id), populate_existing=True)
+        assert sub.status in ("shipped", "cancelled")
