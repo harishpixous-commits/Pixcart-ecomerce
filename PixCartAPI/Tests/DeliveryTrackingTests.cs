@@ -191,6 +191,24 @@ public class DeliveryTrackingTests(ApiFactory factory) : ApiTest(factory)
         Assert.Equal(1, await ApiFactory.DbScalarAsync<long>("SELECT COUNT(*) FROM order_events WHERE sub_order_id = @id AND to_status = 'delivered'", new { id = package.PackageId }));
     }
 
+    [Fact]
+    public async Task Partner_failing_staff_cancelling_the_trip_and_the_package_cancel_at_once_give_no_server_error()
+    {
+        var admin = await Admin();
+        var shopper = await LoginPhone("9882000051", "Race Fail Shopper");
+        var package = await SeedFleetPackageAsync(shopper, "9882000059", "shipped", "on_the_way");
+        var partner = LastPartner!;
+        var res = await Task.WhenAll(
+            partner.Post($"/api/delivery/trips/{package.TripId}/fail", new { reason = "not_available", note = "Nobody opened" }),
+            partner.Post($"/api/delivery/trips/{package.TripId}/fail", new { reason = "not_available", note = "Nobody opened" }),
+            admin.Post($"/api/admin/delivery/assignments/{package.TripId}/cancel", new { reason = "Partner unreachable" }),
+            admin.Post($"/api/admin/sub-orders/{package.PackageId}/cancel", new { reason = "Customer asked to cancel" }),
+            admin.Post($"/api/admin/sub-orders/{package.PackageId}/deliver"));
+        var bad = res.Where(r => r.Status >= 500).Select(r => r.ToString()).ToList();
+        Assert.True(bad.Count == 0, string.Join(" | ", bad));
+        Assert.Contains(await ApiFactory.DbScalarAsync<string>("SELECT status FROM sub_orders WHERE id = @id", new { id = package.PackageId }), new[] { "shipped", "delivered", "cancelled" });
+    }
+
     /// <summary>An order with one package carried by our delivery fleet, a partner and that partner's trip.</summary>
     private Api? LastPartner;
 
