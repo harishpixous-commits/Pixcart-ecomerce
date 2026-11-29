@@ -593,4 +593,20 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         Assert.True(await ApiFactory.DbScalarAsync<long>("SELECT stock FROM variants WHERE id = @variantId", new { variantId }) >= 0);
         _ = productId;
     }
+
+    [Fact]
+    public async Task Approve_reject_and_archive_at_once_give_no_server_error()
+    {
+        var admin = await Admin();
+        var (_, productId, _) = await CheckoutRulesTests.ShirtInStock("9400000394", "approve-shirt");
+        var seller = await LoginPhone("9400000394", "Kovai Owner");
+        await ApiFactory.DbExecAsync("UPDATE products SET status = 'pending', approved_at = NULL WHERE id = @productId", new { productId });
+        var res = await Task.WhenAll(
+            admin.Post($"/api/admin/products/{productId}/approve"), admin.Post($"/api/admin/products/{productId}/approve"),
+            admin.Post($"/api/admin/products/{productId}/reject", new { reason = "Blurry photos, please retake" }),
+            seller.Post($"/api/seller/products/{productId}/archive"), seller.Post($"/api/seller/products/{productId}/archive"));
+        var bad = res.Where(r => r.Status >= 500).Select(r => r.ToString()).ToList();
+        Assert.True(bad.Count == 0, string.Join(" | ", bad));
+        Assert.Contains(await ApiFactory.DbScalarAsync<string>("SELECT status FROM products WHERE id = @productId", new { productId }), new[] { "approved", "rejected", "archived" });
+    }
 }
