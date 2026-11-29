@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db import SessionLocal
 from app.models import Coupon
@@ -29,3 +30,18 @@ async def test_last_use_of_a_coupon_goes_to_one_order(client, admin, categories)
     async with SessionLocal() as s:
         c = (await s.execute(select(Coupon).where(Coupon.code == "ONLYONE"))).scalar_one()
         assert c.used_count == 1
+
+
+async def test_one_cart_checked_out_many_times_at_once_makes_one_order(client, admin, categories):
+    from app.models import Order
+    tn, ka, shirt, phone_p = await setup(client, admin, categories)
+    sv = shirt["variants"][0]
+    buyer = await login_phone(client, "9770000699", name="Checkout Racer")
+    addr = await add_address(buyer, state="33")
+    assert (await buyer.post("/api/cart/items", {"variant_id": sv["id"], "qty": 1})).status_code == 200
+    rs = await asyncio.gather(*[buyer.post("/api/orders", {"address_id": addr, "payment_method": "cod", "idempotency_key": key()}) for _ in range(6)])
+    assert all(r.status_code < 500 for r in rs), [(r.status_code, r.text[:100]) for r in rs]
+    assert sum(r.status_code == 201 for r in rs) == 1, [r.status_code for r in rs]
+    async with SessionLocal() as s:
+        n = (await s.execute(select(func.count()).select_from(Order).where(Order.user_id == uuid.UUID(str(buyer.user["id"]))))).scalar_one()
+    assert n == 1

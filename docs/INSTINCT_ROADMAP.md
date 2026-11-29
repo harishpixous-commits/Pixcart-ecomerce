@@ -588,3 +588,4 @@ Grepped both repos: neither exists. Written designs only, nothing built, for Har
 - Push 233: parallel return requests and parallel seller approve/received give one return, one refund and a balanced ledger (Python test; no bug found).
 - Push 234: four payout runs at once pay each seller balance once (Python test; no bug found).
 - Push 235: double tap fixes (Python). Wishlist, cart, stock alert and address default no longer give a 500 when the same action runs at once; a duplicate-key race now answers 409 "already done" instead of a server error. Tests prove it (392 passed, single full run).
+- Push 239: Python one cart placed as an order many times at once (a double tap on Place order with different keys) made several orders and took stock each time; now one checkout per person at a time. .NET already safe, test added. Python 396 passed, single full run.

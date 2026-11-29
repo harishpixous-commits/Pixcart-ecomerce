@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.product_info import details_of, preorder_date
@@ -293,6 +293,10 @@ async def place_order(
     delivery_slot: str = "",
     currency: str | None = None,
 ) -> tuple[Order, Payment | None]:
+    # One checkout per person at a time (released at commit or rollback): two taps on Place order, even with different
+    # idempotency keys, make one order from the cart, not two.
+    if session.bind.dialect.name == "postgresql":
+        await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": f"checkout:{user.id}"})
     existing = (
         await session.execute(select(Order).where(Order.user_id == user.id, Order.idempotency_key == idempotency_key))
     ).scalar_one_or_none()
