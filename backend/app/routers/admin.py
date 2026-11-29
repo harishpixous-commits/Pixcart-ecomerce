@@ -20,6 +20,7 @@ from app.core.errors import ApiError, Conflict, NotFound
 from app.core.permissions import Perm
 from app.core.validators import STATES, slugify
 from app.db import utcnow
+from app.services.orders import lock_sub
 from app.models import (
     AdCampaign,
     AuditLog,
@@ -774,7 +775,7 @@ async def order_fee_invoice(order_id: uuid.UUID, admin: Perm("orders"), session:
 
 
 async def _sub(session, sub_id: uuid.UUID) -> SubOrder:
-    s = (await session.execute(select(SubOrder).where(SubOrder.id == sub_id).with_for_update())).scalar_one_or_none()
+    s = await lock_sub(session, sub_id)  # order first, then the package
     if s is None:
         raise NotFound("Sub-order")
     return s

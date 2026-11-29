@@ -19,6 +19,7 @@ from app.core.permissions import Perm
 from app.core.security import decrypt_field
 from app.core.validators import normalize_mobile
 from app.db import utcnow
+from app.services.orders import lock_sub
 from app.models import (
     DeliveryAssignment,
     DeliveryBoy,
@@ -278,7 +279,7 @@ class AssignIn(BaseModel):
 
 @router.post("/assign")
 async def assign(body: AssignIn, admin: Staff, session: SessionDep) -> dict:
-    sub = (await session.execute(select(SubOrder).where(SubOrder.id == body.sub_order_id).with_for_update())).scalar_one_or_none()
+    sub = await lock_sub(session, body.sub_order_id)
     if sub is None or sub.shipping_provider != "fleet" or sub.status != "packed":
         raise Conflict("Only packages ready for pickup can be assigned", "not_ready")
     boy = await _partner(session, body.partner_id)
@@ -297,7 +298,7 @@ async def assign(body: AssignIn, admin: Staff, session: SessionDep) -> dict:
 
 @router.post("/packages/{sub_id}/auto-assign")
 async def run_auto(sub_id: uuid.UUID, admin: Staff, session: SessionDep) -> dict:
-    sub = (await session.execute(select(SubOrder).where(SubOrder.id == sub_id).with_for_update())).scalar_one_or_none()
+    sub = await lock_sub(session, sub_id)
     if sub is None or sub.shipping_provider != "fleet":
         raise NotFound("Package")
     cfg = {**(await delivery_settings.get(session)), "auto_assign": True}
@@ -341,7 +342,7 @@ async def resolve(assignment_id: uuid.UUID, body: ResolveIn, admin: Staff, sessi
 
 @router.post("/packages/{sub_id}/courier")
 async def to_courier(sub_id: uuid.UUID, admin: Staff, session: SessionDep) -> dict:
-    sub = (await session.execute(select(SubOrder).where(SubOrder.id == sub_id).with_for_update())).scalar_one_or_none()
+    sub = await lock_sub(session, sub_id)
     if sub is None or sub.shipping_provider != "fleet":
         raise NotFound("Package")
     await svc.use_courier(session, sub, admin, actor="admin")

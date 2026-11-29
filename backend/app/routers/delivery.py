@@ -22,7 +22,7 @@ from app.core.errors import ApiError, Conflict, Forbidden, NotFound
 from app.core.security import encrypt_field
 from app.core.validators import validate_account_number, validate_ifsc
 from app.db import utcnow
-from app.models import DeliveryAssignment, DeliveryBoy, DeliveryZone, Order, OrderStatusLog, SubOrder
+from app.models import DeliveryAssignment, DeliveryBoy, DeliveryZone, Order, OrderStatusLog, ReturnRequest, SubOrder
 from app.models.delivery import ACTIVE, ON_TRIP
 from app.services import delivery_settings, storage
 from app.services import fleet as svc
@@ -297,6 +297,16 @@ async def set_location(body: LocationIn, b: TripPartner, session: SessionDep) ->
 async def _own_trip(session, assignment_id: uuid.UUID, b: DeliveryBoy, *, lock: bool = True) -> DeliveryAssignment:
     stmt = select(DeliveryAssignment).where(DeliveryAssignment.id == assignment_id)
     if lock:
+        # order, then package, then trip: the order staff, the customer and a cancel take them in, so a partner's tap and any of those
+        # at the same moment queue up instead of deadlocking
+        ids = (await session.execute(select(DeliveryAssignment.order_id, DeliveryAssignment.sub_order_id, DeliveryAssignment.return_id)
+                                     .where(DeliveryAssignment.id == assignment_id))).first()
+        if ids is not None and ids[2] is not None:
+            # a return pickup: the return is taken first everywhere (customer cancel, seller receive), then the trip
+            await session.execute(select(ReturnRequest.id).where(ReturnRequest.id == ids[2]).with_for_update())
+        elif ids is not None:
+            await session.execute(select(Order.id).where(Order.id == ids[0]).with_for_update())
+            await session.execute(select(SubOrder.id).where(SubOrder.id == ids[1]).with_for_update())
         stmt = stmt.with_for_update()
     a = (await session.execute(stmt)).scalar_one_or_none()
     if a is None or a.delivery_boy_id != b.id:

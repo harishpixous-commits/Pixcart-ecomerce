@@ -12,6 +12,7 @@ from sqlalchemy import func, or_, select
 from app.core.deps import ApprovedSeller, CurrentUser, SellerAccount, SessionDep, audit
 from app.core.errors import ApiError, NotFound
 from app.db import utcnow
+from app.services.orders import lock_sub
 from app.models import DeliveryBoy, Order, OrderEvent, OrderItem, Product, SubOrder, Variant
 from app.routers.orders import run_refunds
 from app.services import delivery_settings, fleet, inventory
@@ -102,8 +103,10 @@ def sub_out(s: SubOrder, o: Order, items: list[OrderItem], *, full: bool) -> dic
 
 
 async def _own_sub(session, seller_id: uuid.UUID, sub_id: uuid.UUID, *, lock: bool = True) -> tuple[SubOrder, Order]:
-    stmt = select(SubOrder).where(SubOrder.id == sub_id)
-    s = (await session.execute(stmt.with_for_update() if lock else stmt)).scalar_one_or_none()
+    if lock:
+        s = await lock_sub(session, sub_id)
+    else:
+        s = (await session.execute(select(SubOrder).where(SubOrder.id == sub_id))).scalar_one_or_none()
     if s is None or s.seller_id != seller_id or s.status == "pending_payment":
         raise NotFound("Order")
     return s, await session.get(Order, s.order_id)

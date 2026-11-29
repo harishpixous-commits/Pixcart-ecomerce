@@ -514,15 +514,27 @@ async def sweep(session: AsyncSession) -> int:
     """Ends offers whose time ran out and moves their packages on. Safe to call often (a job, the partner app's feed
     and the admin queue all call it)."""
     now = utcnow()
-    rows = list((await session.execute(select(DeliveryAssignment).where(DeliveryAssignment.status == "offered", DeliveryAssignment.expires_at < now)
-                                       .with_for_update(skip_locked=True))).scalars())
-    if not rows:
+    ids = list((await session.execute(select(DeliveryAssignment.id, DeliveryAssignment.order_id, DeliveryAssignment.sub_order_id, DeliveryAssignment.return_id)
+                                      .where(DeliveryAssignment.status == "offered", DeliveryAssignment.expires_at < now))).all())
+    if not ids:
         return 0
     cfg = await delivery_settings.get(session)
-    for a in rows:
-        await _end(session, a, "expired", "Not accepted in time")
-        await release(session, a, "The partner did not answer in time.", cfg)
-    return len(rows)
+    done = 0
+    # one package at a time, order then package then trip (the order everyone else takes them in); holding many at once deadlocked with a partner's accept
+    for aid, order_id, sub_id, return_id in ids:
+        if return_id is None:
+            await session.execute(select(Order.id).where(Order.id == order_id).with_for_update())
+            await session.execute(select(SubOrder.id).where(SubOrder.id == sub_id).with_for_update())
+        else:
+            await session.execute(select(ReturnRequest.id).where(ReturnRequest.id == return_id).with_for_update())
+        a = (await session.execute(select(DeliveryAssignment).where(DeliveryAssignment.id == aid, DeliveryAssignment.status == "offered", DeliveryAssignment.expires_at < utcnow())
+                                   .with_for_update(skip_locked=True).execution_options(populate_existing=True))).scalar_one_or_none()
+        if a is not None:
+            await _end(session, a, "expired", "Not accepted in time")
+            await release(session, a, "The partner did not answer in time.", cfg)
+            done += 1
+        await session.commit()
+    return done
 
 
 # ============================================================================ the partner's answer

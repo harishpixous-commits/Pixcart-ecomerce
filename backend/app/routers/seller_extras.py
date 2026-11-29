@@ -24,6 +24,7 @@ from app.core.validators import (
     validate_state_code,
 )
 from app.db import utcnow
+from app.services.orders import lock_sub
 from app.models import (
     Coupon,
     InventoryLevel,
@@ -606,7 +607,7 @@ async def reply_review(review_id: uuid.UUID, body: ReplyIn, seller: ApprovedSell
 
 @router.post("/orders/{sub_id}/book-courier")
 async def book_courier(sub_id: uuid.UUID, seller: ApprovedSeller, user: CurrentUser, session: SessionDep) -> dict:
-    sub = (await session.execute(select(SubOrder).where(SubOrder.id == sub_id).with_for_update())).scalar_one_or_none()
+    sub = await lock_sub(session, sub_id)
     if sub is None or sub.seller_id != seller.id:
         raise NotFound("Order")
     if sub.status != "packed":

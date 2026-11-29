@@ -952,10 +952,27 @@ async def cancel_unconfirmed(session: AsyncSession) -> int:
     if not hours:
         return 0
     cutoff = utcnow() - timedelta(hours=hours)
-    subs = list(
-        (await session.execute(select(SubOrder).where(SubOrder.status == "placed", SubOrder.created_at < cutoff).limit(50).with_for_update(skip_locked=True))).scalars()
-    )
-    for sub in subs:
-        await cancel_sub_order(session, sub, actor="system", reason="The seller did not confirm the order in time")
-    await session.commit()
-    return len(subs)
+    ids = list((await session.execute(select(SubOrder.id).where(SubOrder.status == "placed", SubOrder.created_at < cutoff).limit(50))).scalars())
+    done = 0
+    # one package at a time, its order first and then the package (the order the customer, the seller and staff take them in), the status read
+    # again under the lock; holding many packages at once deadlocked with a cancel on the same order
+    for sub_id in ids:
+        sub = await lock_sub(session, sub_id)
+        if sub is not None and sub.status == "placed" and sub.created_at < cutoff:
+            try:
+                await cancel_sub_order(session, sub, actor="system", reason="The seller did not confirm the order in time")
+                done += 1
+            except Conflict:
+                pass
+        await session.commit()
+    return done
+
+
+async def lock_sub(session: AsyncSession, sub_id: uuid.UUID) -> SubOrder | None:
+    """Locks a package the way everything else does: its order first, then the package, so staff, the seller, the customer and a
+    partner acting on the same package at once queue up instead of deadlocking."""
+    oid = (await session.execute(select(SubOrder.order_id).where(SubOrder.id == sub_id))).scalar_one_or_none()
+    if oid is None:
+        return None
+    await session.execute(select(Order.id).where(Order.id == oid).with_for_update())
+    return (await session.execute(select(SubOrder).where(SubOrder.id == sub_id).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()

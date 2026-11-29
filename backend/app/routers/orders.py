@@ -484,6 +484,7 @@ async def delivery_proof(order_id: uuid.UUID, sub_order_id: uuid.UUID, user: Cur
 async def customer_cancel(session, o: Order, sub_order_id: uuid.UUID | None, reason: str) -> list[uuid.UUID]:
     """Cancels the customer's cancellable packages of an order (all, or one). Ownership is the caller's check.
     Returns refund ids to process after commit. Shared by the orders page and the shop assistant."""
+    await session.execute(select(Order.id).where(Order.id == o.id).with_for_update())  # the order first, then its packages, like everyone else
     subs = list((await session.execute(select(SubOrder).where(SubOrder.order_id == o.id).order_by(SubOrder.number).with_for_update())).scalars())
     targets = [s for s in subs if (sub_order_id is None or s.id == sub_order_id)]
     if sub_order_id and not targets:
