@@ -216,6 +216,9 @@ async def pickup_hold_job() -> None:
     async def run(session):
         from app.services.pickup import cancel_uncollected
 
+        from app.services.pickup import remind_uncollected
+
+        await remind_uncollected(session)
         n = await cancel_uncollected(session)
         if n:
             log.info("auto-cancelled %d uncollected pickup package(s)", n)

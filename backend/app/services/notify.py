@@ -177,6 +177,9 @@ EVENTS: dict[str, dict[str, tuple[str, str]]] = {
     "pickup_ready": {  # customer: the package waits at the seller's pickup point
         "inapp": ("Ready to collect: {{order_number}}", "Your order is ready at {{place}} ({{hours}}). Show code {{code}} at the counter. Share it only when you collect."),
     },
+    "pickup_hold_reminder": {  # customer: the package will be given back to the seller soon
+        "inapp": ("Collect {{order_number}} soon", "Your order is held at {{place}} ({{hours}}) until {{until}}. After that it is cancelled and refunded. Show code {{code}} at the counter."),
+    },
     "delivery_partner_assigned": {  # customer
         "inapp": ("Delivery partner assigned", "{{partner}} will deliver {{item}}. You can track the delivery on your order page."),
     },

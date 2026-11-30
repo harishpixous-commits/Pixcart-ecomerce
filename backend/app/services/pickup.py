@@ -114,6 +114,40 @@ async def hold_days(session: AsyncSession) -> int:
     return int((await growth.get(session))["store_pickup"]["hold_days"])
 
 
+async def remind_uncollected(session: AsyncSession) -> int:
+    """Job: one in-app note, once per package, when a pickup package has reminder_days (Admin > Growth > Store pickup, 0 = off) or fewer
+    days left before the hold ends. Runs before the cancel sweep, so a package already past the hold gets no note, only the cancel."""
+    from datetime import timedelta
+
+    from app.services.delivery import IST
+    from app.services.notify import notify
+
+    cfg = (await growth.get(session))["store_pickup"]
+    lead = int(cfg["reminder_days"])
+    if lead <= 0:
+        return 0
+    hold = timedelta(days=int(cfg["hold_days"]))
+    now = utcnow()
+    rows = (await session.execute(select(SubOrder, Order.user_id).join(Order, Order.id == SubOrder.order_id).where(
+        SubOrder.is_pickup.is_(True), SubOrder.status == "packed", SubOrder.ready_for_pickup_at.is_not(None), SubOrder.pickup_reminded_at.is_(None),
+        SubOrder.ready_for_pickup_at + hold - timedelta(days=lead) <= now, SubOrder.ready_for_pickup_at + hold > now,
+    ).order_by(SubOrder.ready_for_pickup_at).limit(100))).all()
+    sent = 0
+    for sub, user_id in rows:
+        sub.pickup_reminded_at = now  # once
+        order = await session.get(Order, sub.order_id)
+        user = await session.get(User, user_id)
+        if order is None or user is None:
+            continue
+        where = await point(session, sub)
+        until = (sub.ready_for_pickup_at + hold).astimezone(IST).strftime("%d %b")
+        await notify(session, "pickup_hold_reminder", user, {"order_number": order.number, "code": sub.delivery_otp, "until": until,
+                     "place": ", ".join(x for x in (where["name"], where["line1"], where["city"]) if x), "hours": where["hours"] or "store hours"}, link=f"/orders/{order.id}")
+        sent += 1
+    await session.commit()
+    return sent
+
+
 async def cancel_uncollected(session: AsyncSession) -> int:
     """Job: a pickup package that has waited at the counter longer than the hold days is cancelled by the system (stock goes back, a paid
     order is refunded). Same lock order as every cancel: the order, then the package, the status read again under the lock."""

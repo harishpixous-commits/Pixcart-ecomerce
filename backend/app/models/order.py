@@ -154,6 +154,7 @@ class SubOrder(IdMixin, TimestampMixin, Base):
     # Own delivery fleet (shipping_provider = 'fleet'): the seller marks the package ready, a delivery partner picks it
     # up with the pickup code and hands it over against the customer's OTP.
     ready_for_pickup_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pickup_reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the "collect it soon" note went out
     pickup_code: Mapped[str] = mapped_column(String(6), default="", server_default="")
     delivery_otp: Mapped[str] = mapped_column(String(6), default="", server_default="")
     delivery_zone_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("delivery_zones.id", ondelete="SET NULL"))
