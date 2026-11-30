@@ -43,6 +43,20 @@ public static class Permissions
 
     public static readonly string[] All = Catalog.Select(p => p.Code).ToArray();
 
+    /// <summary>
+    /// Named sets of permissions: a shortcut when building a role. A bundle only selects permissions from the catalogue; it is not a permission of
+    /// its own, and the person saving the role must hold every permission in it, as with any other tick.
+    /// </summary>
+    public static readonly Dictionary<string, (string Name, string Description, string[] Permissions)> Bundles = new()
+    {
+        ["order_desk"] = ("Order desk", "Handle orders, returns, customers and tickets.", ["dashboard", "orders", "customers", "support"]),
+        ["catalogue_team"] = ("Catalogue team", "Listings, categories, reviews and sellers.", ["dashboard", "catalog", "sellers"]),
+        ["finance_team"] = ("Finance team", "Refunds, payouts and reports.", ["dashboard", "refunds", "payouts", "reports", "audit"]),
+        ["growth_team"] = ("Growth team", "Coupons, storefront and the website assistant's articles.", ["dashboard", "marketing", "shop_assistant_kb"]),
+        ["assistant_user"] = ("AI assistant user", "Chat, files and voice with the assistant (no changes).", ["dashboard", "assistant", "assistant_files", "assistant_voice"]),
+        ["administrator"] = ("Administrator", "Settings, integrations, staff and audit.", ["dashboard", "settings", "integrations", "staff", "audit"]),
+    };
+
     /// <summary>The starting roles (seeded when the admin_roles table is empty).</summary>
     public static readonly Dictionary<string, (string Name, string Description, string[] Permissions)> DefaultRoles = new()
     {

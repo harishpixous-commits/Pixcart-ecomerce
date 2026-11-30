@@ -851,6 +851,11 @@
 },
 {
 "method": "GET",
+"path": "/api/admin/permission-bundles",
+"guard": "perm:staff"
+},
+{
+"method": "GET",
 "path": "/api/admin/roles",
 "guard": "perm:staff"
 },

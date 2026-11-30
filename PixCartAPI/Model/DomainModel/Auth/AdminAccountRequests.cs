@@ -10,6 +10,8 @@ public record RoleIn
     [Present, Len(2, 80)] public string? Name { get; init; }
     [Len(0, 300)] public string Description { get; init; } = "";
     [Len(0, 23)] public List<string> Permissions { get; init; } = [];
+    /// <summary>Add every permission of these bundles (see GET /api/admin/permission-bundles).</summary>
+    [Len(0, 6)] public List<string> Bundles { get; init; } = [];
 }
 
 /// <summary>POST /api/admin/staff.</summary>

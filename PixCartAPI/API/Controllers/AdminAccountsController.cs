@@ -16,6 +16,9 @@ public class StaffController(IStaffBAL staff, ICurrentUser me) : ControllerBase
     [HttpGet("/api/admin/permissions")]
     public object Permissions() => staff.PermissionCatalog();
 
+    [HttpGet("/api/admin/permission-bundles")]
+    public object PermissionBundles() => staff.PermissionBundles();
+
     [HttpGet("/api/admin/roles")]
     public Task<object> Roles() => staff.ListRolesAsync();
 

@@ -19,6 +19,7 @@ namespace BAL;
 public interface IStaffBAL
 {
     object PermissionCatalog();
+    object PermissionBundles();
     Task<object> ListRolesAsync();
     Task<Dictionary<string, object?>> CreateRoleAsync(UserModel admin, RoleIn body);
     Task<Dictionary<string, object?>> UpdateRoleAsync(UserModel admin, string code, RoleIn body);
@@ -62,6 +63,18 @@ public partial class StaffBAL(
         items = Permissions.Catalog.Select(p => new { code = p.Code, label = p.Label, group = p.Group, description = p.Description, sensitive = p.Sensitive }),
     };
 
+    public object PermissionBundles() => new
+    {
+        items = Permissions.Bundles.Select(b => new { code = b.Key, name = b.Value.Name, description = b.Value.Description, permissions = Permissions.All.Where(b.Value.Permissions.Contains).ToList() }),
+    };
+
+    private static List<string> WithBundles(RoleIn body)
+    {
+        var unknown = body.Bundles.Where(b => !Permissions.Bundles.ContainsKey(b)).ToList();
+        if (unknown.Count > 0) throw new AppException($"Unknown bundle: {string.Join(", ", unknown)}", "unknown_bundle");
+        return [.. body.Permissions, .. body.Bundles.SelectMany(b => Permissions.Bundles[b].Permissions)];
+    }
+
     public async Task<object> ListRolesAsync()
     {
         var counts = await dal.RoleCountsAsync();
@@ -94,7 +107,7 @@ public partial class StaffBAL(
 
     public async Task<Dictionary<string, object?>> CreateRoleAsync(UserModel admin, RoleIn body)
     {
-        var perms = await CleanPermissionsAsync(admin, body.Permissions);
+        var perms = await CleanPermissionsAsync(admin, WithBundles(body));
         var name = Collapse(body.Name!);
         if (await dal.RoleCodeByNameAsync(name) is not null) throw new ConflictException("A role with this name already exists", "role_exists");
         var code = Slug(name);
@@ -121,7 +134,7 @@ public partial class StaffBAL(
         var role = await RoleAsync(code);
         if (role.IsLocked || role.Code == Owner) throw new ConflictException("The owner role always has every permission and cannot be edited", "role_locked");
         if (access.RoleCode(admin) == code && !IsOwner(admin)) throw new ForbiddenException("You cannot change your own role's permissions");
-        var perms = await CleanPermissionsAsync(admin, body.Permissions);
+        var perms = await CleanPermissionsAsync(admin, WithBundles(body));
         var name = Collapse(body.Name!);
         if (await dal.RoleCodeByNameAsync(name, code) is not null) throw new ConflictException("A role with this name already exists", "role_exists");
         var before = (JsonHelper.Deserialize<string[]>(role.Permissions) ?? []).ToHashSet();

@@ -18,6 +18,13 @@ public partial class AccountDAL(IMySqlDapperHelper db)
     public Task<IEnumerable<AdminRoleModel>> GetRolesAsync() =>
         db.QueryAsync<AdminRoleModel>("SELECT * FROM admin_roles ORDER BY created_at");
 
+    /// <summary>The newest role change and the role count: if neither moved, a cached role list is still right (also on another server process).</summary>
+    public async Task<string> RolesStampAsync()
+    {
+        var s = await db.QueryFirstOrDefaultAsync<(DateTime? Latest, long N)>("SELECT MAX(updated_at) AS Latest, COUNT(*) AS N FROM admin_roles");
+        return $"{s.Latest:O}|{s.N}";
+    }
+
     public Task InsertRoleAsync(AdminRoleModel r) =>
         db.ExecuteAsync(
             "INSERT IGNORE INTO admin_roles (code, name, description, permissions, is_locked, created_at, updated_at) " +

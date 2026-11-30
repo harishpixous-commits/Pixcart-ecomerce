@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using BAL.Interface;
 using DAL;
@@ -9,7 +8,7 @@ using Utils;
 namespace BAL;
 
 /// <summary>
-/// Staff roles, cached for a few seconds (every admin request checks one permission). Roles live in admin_roles and are
+/// Staff roles, cached until a role changes (every admin request checks one permission; one cheap query tells whether it did). Roles live in admin_roles and are
 /// edited in Admin → Staff → Roles; the owner role always has every permission and cannot be edited.
 /// </summary>
 public class AccessBAL(AccountDAL accounts, SettingsDAL settings, AppSettings app) : IAccessBAL
@@ -17,19 +16,20 @@ public class AccessBAL(AccountDAL accounts, SettingsDAL settings, AppSettings ap
     private static readonly object Gate = new();
     private static Dictionary<string, HashSet<string>> _roles = [];
     private static Dictionary<string, string> _names = [];
-    private static long _loadedAt;
-    private const double TtlSeconds = 10;
+    private static string? _stamp; // (newest role change | role count) the cache was built from
 
     public void Invalidate()
     {
-        lock (Gate) _loadedAt = 0;
+        lock (Gate) _stamp = null;
     }
 
     private async Task<Dictionary<string, HashSet<string>>> LoadRolesAsync()
     {
+        // A role saved on another server process shows here at once: one cheap look at the newest role change, not a timer.
+        var stamp = await accounts.RolesStampAsync();
         lock (Gate)
         {
-            if (!app.IsTest && _roles.Count > 0 && Stopwatch.GetElapsedTime(_loadedAt).TotalSeconds < TtlSeconds) return _roles;
+            if (!app.IsTest && _roles.Count > 0 && stamp == _stamp) return _roles;
         }
         var rows = (await accounts.GetRolesAsync()).ToList();
         if (rows.Count == 0)
@@ -55,7 +55,7 @@ public class AccessBAL(AccountDAL accounts, SettingsDAL settings, AppSettings ap
         {
             _roles = roles;
             _names = rows.ToDictionary(r => r.Code, r => r.Name);
-            _loadedAt = Stopwatch.GetTimestamp();
+            _stamp = stamp;
         }
         return roles;
     }
