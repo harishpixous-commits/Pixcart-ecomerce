@@ -64,6 +64,7 @@ async def test_lists_stay_fast_with_thousands_of_products_and_orders(client, adm
         (admin, "/api/admin/products"), (admin, "/api/admin/products?q=shirt"), (admin, "/api/admin/orders"), (admin, "/api/admin/orders?page=50"),
         (admin, "/api/admin/returns"), (admin, "/api/admin/refunds"), (admin, "/api/admin/payouts"),
         (seller, "/api/seller/products"), (seller, "/api/seller/orders"), (seller, "/api/seller/orders?page=20"), (seller, "/api/seller/returns"), (seller, "/api/seller/payouts"),
+        (seller, "/api/seller/dashboard"),
         (me, "/api/orders"),
     ]
     slow = []
