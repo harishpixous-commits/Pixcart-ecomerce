@@ -18,7 +18,7 @@ namespace BAL;
 /// </summary>
 public interface IStaffBAL
 {
-    object PermissionCatalog();
+    Task<object> PermissionCatalogAsync();
     object PermissionBundles();
     Task<object> ListRolesAsync();
     Task<Dictionary<string, object?>> CreateRoleAsync(UserModel admin, RoleIn body);
@@ -31,7 +31,8 @@ public interface IStaffBAL
 
 /// <inheritdoc cref="IStaffBAL"/>
 public partial class StaffBAL(
-    StaffDAL dal, AccountDAL accounts, IAccessBAL access, IAuthSettingsBAL authSettings, IAuditBAL audit, IMySqlDapperHelper db) : IStaffBAL
+    StaffDAL dal, AccountDAL accounts, IAccessBAL access, IAuthSettingsBAL authSettings, IAuditBAL audit, IMySqlDapperHelper db,
+    IDeliverySettingsBAL deliverySettings, IShopAssistantBAL shopAssistant) : IStaffBAL
 {
     private const string Owner = Permissions.Owner;
 
@@ -58,10 +59,18 @@ public partial class StaffBAL(
         ["staff_count"] = counts.GetValueOrDefault(r.Code, 0), ["updated_at"] = DateTimeFunctions.Iso(r.UpdatedAt),
     };
 
-    public object PermissionCatalog() => new
+    /// <summary>The permissions to tick. module_on is false when the feature behind a permission is switched off in Admin (delivery fleet, website assistant):
+    /// a role can still hold it, the editor shows it as off.</summary>
+    public async Task<object> PermissionCatalogAsync()
     {
-        items = Permissions.Catalog.Select(p => new { code = p.Code, label = p.Label, group = p.Group, description = p.Description, sensitive = p.Sensitive }),
-    };
+        var delivery = (await deliverySettings.GetAsync()).Bool("enabled");
+        var assistant = (await shopAssistant.GetSettingsAsync()).Bool("enabled");
+        var on = new Dictionary<string, bool> { ["delivery"] = delivery, ["shop_assistant"] = assistant, ["shop_assistant_kb"] = assistant, ["shop_assistant_chats"] = assistant };
+        return new
+        {
+            items = Permissions.Catalog.Select(p => new { code = p.Code, label = p.Label, group = p.Group, description = p.Description, sensitive = p.Sensitive, module_on = on.GetValueOrDefault(p.Code, true) }),
+        };
+    }
 
     public object PermissionBundles() => new
     {

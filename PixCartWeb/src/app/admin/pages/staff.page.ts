@@ -18,7 +18,7 @@ type Staff = {
   items: { id: string; name: string; email: string; role: string; role_name: string; is_active: boolean; is_you: boolean; totp_enabled: boolean; last_login_at: string | null }[];
 };
 type Role = { code: string; name: string; description: string; permissions: string[]; is_locked: boolean; staff_count: number };
-type Perm = { code: string; label: string; group: string; description: string; sensitive: boolean };
+type Perm = { code: string; label: string; group: string; description: string; sensitive: boolean; module_on?: boolean };
 type Draft = { code: string | null; name: string; description: string; permissions: string[] };
 type F = { name: string; email: string; role: string; password: string };
 
@@ -101,7 +101,7 @@ type F = { name: string; email: string; role: string; password: string };
                     <tr><td [attr.colspan]="rs.length + 1" class="pt-4 pb-1 text-xs font-semibold uppercase tracking-wide text-ink-faint">{{ g[0] }}</td></tr>
                     @for (p of g[1]; track p.code) {
                       <tr class="border-t border-line">
-                        <td class="py-1.5 pr-3"><span class="font-medium">{{ p.label }}</span>@if (p.sensitive) {<svg [pcIcon]="ShieldAlert" class="ml-1 inline h-3.5 w-3.5 text-amber-600" aria-label="Sensitive" />}<span class="block text-xs text-ink-faint">{{ p.description }}</span></td>
+                        <td class="py-1.5 pr-3"><span class="font-medium">{{ p.label }}</span>@if (p.module_on === false) {<span class="ml-2 rounded bg-mist px-1.5 text-xs text-ink-faint">feature is off</span>}@if (p.sensitive) {<svg [pcIcon]="ShieldAlert" class="ml-1 inline h-3.5 w-3.5 text-amber-600" aria-label="Sensitive" />}<span class="block text-xs text-ink-faint">{{ p.description }}</span></td>
                         @for (r of rs; track r.code) {<td class="text-center">@if (r.permissions.includes(p.code)) {<span class="text-leaf" aria-label="Allowed">✓</span>} @else {<span class="text-ink-faint" aria-label="Not allowed">–</span>}</td>}
                       </tr>
                     }
@@ -161,7 +161,7 @@ type F = { name: string; email: string; role: string; password: string };
                       <label [class]="'flex items-start gap-2 py-1 ' + (blocked(p.code) ? 'opacity-50' : '')">
                         <input type="checkbox" class="mt-1" [disabled]="blocked(p.code) || p.code === 'dashboard'" [checked]="d.permissions.includes(p.code)"
                           (change)="togglePerm(p.code, $any($event.target).checked)" />
-                        <span><span class="font-medium">{{ p.label }}</span>@if (p.sensitive) {<svg [pcIcon]="ShieldAlert" class="ml-1 inline h-3.5 w-3.5 text-amber-600" aria-label="Sensitive" />}<span class="block text-xs text-ink-faint">{{ p.description }}</span></span>
+                        <span><span class="font-medium">{{ p.label }}</span>@if (p.module_on === false) {<span class="ml-2 rounded bg-mist px-1.5 text-xs text-ink-faint">feature is off</span>}@if (p.sensitive) {<svg [pcIcon]="ShieldAlert" class="ml-1 inline h-3.5 w-3.5 text-amber-600" aria-label="Sensitive" />}<span class="block text-xs text-ink-faint">{{ p.description }}</span></span>
                       </label>
                     }
                   </fieldset>

@@ -63,4 +63,17 @@ public class PermissionBundlesTests(ApiFactory f) : ApiTest(f)
         await ApiFactory.DbExecAsync("UPDATE admin_roles SET permissions = '[\"dashboard\",\"orders\",\"support\"]', updated_at = UTC_TIMESTAMP(6) + INTERVAL 1 SECOND WHERE code = @code", new { code });
         Assert.Contains("support", await access.PermissionsForAsync(user));
     }
+
+    [Fact]
+    public async Task The_permission_list_says_when_the_feature_behind_a_permission_is_off()
+    {
+        var admin = await Admin();
+        static Dictionary<string, bool> Flags(Res r) => r.Json["items"]!.AsArray().ToDictionary(p => p!["code"]!.GetValue<string>(), p => p!["module_on"]!.GetValue<bool>());
+        Assert.All(Flags(await admin.Get("/api/admin/permissions")), kv => Assert.True(kv.Value, kv.Key));
+        var off = await admin.Put("/api/admin/shop-assistant/settings", new { enabled = false });
+        Assert.True(off.Status == 200, off.Text);
+        var f = Flags(await admin.Get("/api/admin/permissions"));
+        Assert.False(f["shop_assistant"]); Assert.False(f["shop_assistant_kb"]); Assert.False(f["shop_assistant_chats"]);
+        Assert.True(f["orders"]); Assert.True(f["delivery"]);
+    }
 }

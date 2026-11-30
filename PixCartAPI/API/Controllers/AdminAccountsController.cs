@@ -14,7 +14,7 @@ namespace API.Controllers;
 public class StaffController(IStaffBAL staff, ICurrentUser me) : ControllerBase
 {
     [HttpGet("/api/admin/permissions")]
-    public object Permissions() => staff.PermissionCatalog();
+    public Task<object> Permissions() => staff.PermissionCatalogAsync();
 
     [HttpGet("/api/admin/permission-bundles")]
     public object PermissionBundles() => staff.PermissionBundles();

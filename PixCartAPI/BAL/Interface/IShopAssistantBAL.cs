@@ -8,6 +8,7 @@ namespace BAL.Interface;
 public interface IShopAssistantBAL
 {
     Task<JsonObject> ConfigAsync(UserModel? user);
+    Task<JsonObject> GetSettingsAsync();
     Task<JsonObject> StartAsync(UserModel? user, JsonObject page, string ip);
     Task<JsonObject> MyChatsAsync(UserModel user);
     Task<JsonObject> GetChatAsync(UserModel? user, Guid chatId, string chatKey);
