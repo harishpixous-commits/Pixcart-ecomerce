@@ -95,7 +95,9 @@ async def create(session: AsyncSession, user: User, sub_id: uuid.UUID, items: li
     cfg = await get_settings(session)
     if not cfg["feature_returns"]:
         raise ApiError("Returns are not available right now", "returns_off")
-    sub = (await session.execute(select(SubOrder).where(SubOrder.id == sub_id).with_for_update())).scalar_one_or_none()
+    from app.services.orders import lock_sub
+
+    sub = await lock_sub(session, sub_id)  # the order first, then the package, like every other flow
     order = await session.get(Order, sub.order_id) if sub else None
     if sub is None or order.user_id != user.id:
         raise NotFound("Order")
