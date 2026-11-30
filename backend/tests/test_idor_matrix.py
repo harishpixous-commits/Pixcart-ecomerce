@@ -73,3 +73,40 @@ async def test_another_seller_reaches_nothing_of_the_first_sellers(client, admin
     assert not bad, bad
     assert (await tn.get(f"/api/seller/orders/{sub}")).status_code == 200
     assert (await tn.get(f"/api/seller/products/{pid}")).status_code == 200
+
+
+async def test_another_seller_and_another_partner_reach_nothing_more(client, admin, categories):
+    from tests.test_delivery import CHENNAI, cod_order, make_zone, ready_partner
+
+    zone_id = await make_zone("Chennai Central", "Chennai", CHENNAI)
+    await admin.put("/api/admin/delivery/settings", {"auto_assign": False, "fleet_mode": "zones"})
+    tn, ka, shirt, cable = await marketplace(client, admin, categories)
+    a = await ready_partner(client, admin, "9600001101", "Rider A", zone_id, 13.083, 80.271)
+    b = await ready_partner(client, admin, "9600001102", "Rider B", zone_id, 13.083, 80.271)
+    buyer, o = await cod_order(client, shirt, "9600001103")
+    sid = o["sub_orders"][0]["id"]
+    await tn.post(f"/api/seller/orders/{sid}/confirm")
+    await tn.post(f"/api/seller/orders/{sid}/ready-for-pickup")
+    offered = (await admin.post("/api/admin/delivery/assign", {"sub_order_id": sid, "partner_id": a.partner_id})).json()
+    aid = offered["id"]
+    whs = (await tn.get("/api/seller/warehouses")).json()
+    wid = whs[0]["id"]
+    vid = shirt["variants"][0]["id"]
+    checks = {
+        "trip": await b.get(f"/api/delivery/trips/{aid}"),
+        "accept": await b.post(f"/api/delivery/offers/{aid}/accept"),
+        "reject": await b.post(f"/api/delivery/offers/{aid}/reject", {"reason": "busy"}),
+        "status": await b.post(f"/api/delivery/trips/{aid}/status", {"to": "picked", "code": "123456"}),
+        "deliver": await b.post(f"/api/delivery/trips/{aid}/deliver", {"code": "123456"}),
+        "fail": await b.post(f"/api/delivery/trips/{aid}/fail", {"reason": "not_available"}),
+        "proof": await b.get(f"/api/delivery/trips/{aid}/proof"),
+        "warehouse edit": await ka.put(f"/api/seller/warehouses/{wid}", {**{k: whs[0][k] for k in ("code", "name", "line1", "city", "state_code", "pincode")}, "pickup_enabled": True}),
+        "stock movements": await ka.get(f"/api/seller/inventory/{vid}/movements"),
+        "variant edit": await ka.patch(f"/api/seller/variants/{vid}", {"price_paise": 100}),
+    }
+    bad = {k: (r.status_code, r.text[:160]) for k, r in checks.items() if not _ok(r)}
+    assert not bad, bad
+    # partner A still has the offer, seller 1 still owns the warehouse and price
+    assert (await a.get(f"/api/delivery/trips/{aid}")).status_code == 200
+    assert (await tn.get("/api/seller/warehouses")).json()[0]["pickup_enabled"] == whs[0]["pickup_enabled"]
+    assert (await tn.get(f"/api/seller/products/{shirt['id']}")).json()["variants"][0]["price_paise"] != 100
