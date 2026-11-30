@@ -64,7 +64,7 @@ type F = { name: string; email: string; role: string; password: string };
                 <td class="px-4 py-2.5">
                   @if (u.totp_enabled) {<pc-pill tone="green">On</pc-pill>} @else {<pc-pill tone="red">Off</pc-pill>}
                   @if (u.totp_enabled && st.can_manage_owners && !u.is_you) {
-                    <button class="ml-2 text-xs text-peacock underline" (click)="resetTwoStep(u.id, u.name)">Reset</button>
+                    <button class="ml-2 text-xs text-peacock underline" [attr.aria-label]="'Reset two-step sign-in for ' + u.name" (click)="resetTwoStep(u.id, u.name)">Reset</button>
                   }
                 </td>
                 <td class="px-4 py-2.5 text-sm">{{ u.last_login_at ? dateTime(u.last_login_at) : "Never" }}</td>
@@ -86,10 +86,10 @@ type F = { name: string; email: string; role: string; password: string };
               <table class="w-full min-w-[720px] text-sm">
                 <thead>
                   <tr>
-                    <th class="py-2 text-left font-medium text-ink-faint">Permission</th>
+                    <th scope="col" class="py-2 text-left font-medium text-ink-faint">Permission</th>
                     @for (r of rs; track r.code) {
-                      <th class="px-2 text-center align-bottom font-medium">
-                        <button class="hover:text-peacock disabled:hover:text-ink" [disabled]="r.is_locked" [title]="r.is_locked ? 'The owner role always has everything' : 'Edit role'"
+                      <th scope="col" class="px-2 text-center align-bottom font-medium">
+                        <button class="hover:text-peacock disabled:hover:text-ink" [attr.aria-label]="(r.is_locked ? 'Owner role, locked: ' : 'Edit role ') + r.name" [disabled]="r.is_locked" [title]="r.is_locked ? 'The owner role always has everything' : 'Edit role'"
                           (click)="editRole(r)">{{ r.name }}</button>
                         <span class="block text-xs font-normal text-ink-faint">{{ r.staff_count }} staff</span>
                       </th>
