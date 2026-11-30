@@ -14,7 +14,7 @@ import { GlassShell, RailShell, SidebarShell, TopnavShell } from "./shells";
 
 export { AdminPrefsProvider, useAdminPrefs, ADMIN_LAYOUTS, LAYOUT_INFO, type AdminLayout } from "./prefs";
 export { LayoutPicker } from "./parts";
-export { adminNav, EMPTY_COUNTS, type AdminNavItem, type NavCounts } from "./nav";
+export { adminNav, blockedPage, EMPTY_COUNTS, type AdminNavItem, type NavCounts } from "./nav";
 
 const SHELLS = { sidebar: SidebarShell, topnav: TopnavShell, rail: RailShell, glass: GlassShell };
 

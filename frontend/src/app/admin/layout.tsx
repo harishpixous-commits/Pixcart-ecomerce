@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AdminPrefsProvider, AdminShell, EMPTY_COUNTS, adminNav, type NavCounts } from "@/components/admin-shell";
+import { AdminPrefsProvider, AdminShell, EMPTY_COUNTS, adminNav, blockedPage, type NavCounts } from "@/components/admin-shell";
 import { AssistantDock } from "@/components/assistant/dock";
 import { PageLoader } from "@/components/ui";
 import { ShieldCheck } from "lucide-react";
@@ -75,7 +75,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     <AdminCtx.Provider value={me}>
       <AdminPrefsProvider>
         <AdminShell title={`Admin, ${me.role_label}`} items={adminNav(me.permissions, counts)}>
-          {children}
+          {blockedPage(pathname, me.permissions) ? (
+            <div className="rounded-xl bg-white p-6 ring-1 ring-black/5" role="alert" data-testid="no-access">
+              <h1 className="text-lg font-semibold">You do not have access to {blockedPage(pathname, me.permissions)}</h1>
+              <p className="mt-1 text-sm text-ink-soft">Your role ({me.role_label}) does not include this page. Ask the owner to change your role if you need it.</p>
+            </div>
+          ) : children}
         </AdminShell>
       </AdminPrefsProvider>
       {me.permissions.includes("assistant") && <AssistantDock />}
