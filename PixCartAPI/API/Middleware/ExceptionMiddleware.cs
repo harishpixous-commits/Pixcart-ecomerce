@@ -25,6 +25,15 @@ public class ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddlewa
             // Two requests creating the same row at the same moment (a double tap): the second finds it already there.
             await Write(ctx, 409, "already_done", "That was just done by another request. Please refresh and check.", null);
         }
+        catch (MySqlConnector.MySqlException e) when (e.Number is 1264 or 1265 or 1366 or 1406 or 1292 or 1690 or 3155)
+        {
+            // a number or text too big (or the wrong shape) for its column: the caller's value, not a server fault
+            await Write(ctx, 422, "validation_error", "One of the values is out of range or too long", null);
+        }
+        catch (OverflowException)
+        {
+            await Write(ctx, 422, "validation_error", "One of the numbers is too large", null);
+        }
         catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested)
         {
             // the browser went away
