@@ -66,6 +66,17 @@ public class SellerOrdersController(IOrdersBAL orders, IDeliveryFleetBAL fleet, 
         return data;
     }
 
+    /// <summary>Store pickup: give the customer extra days to collect, once per package (POST /api/seller/orders/{sub_id}/extend-pickup-hold).</summary>
+    [HttpPost("orders/{subId}/extend-pickup-hold")]
+    public async Task<JsonObject> ExtendPickupHold(Guid subId, ExtendHoldIn body)
+    {
+        var user = await current.RequireAsync();
+        var seller = await orders.RequireSellerAsync(user, approved: true);
+        var data = await orders.SellerExtendPickupHoldAsync(user, seller, subId, body.Days);
+        data["fleet"] = await fleet.FleetInfoAsync(seller, subId);
+        return data;
+    }
+
     /// <summary>Take the order back from the fleet before pickup (reference: POST /api/seller/orders/{sub_id}/use-courier).</summary>
     [HttpPost("orders/{subId}/use-courier")]
     public async Task<JsonObject> UseCourier(Guid subId)
@@ -150,6 +161,9 @@ public class SellerOrdersController(IOrdersBAL orders, IDeliveryFleetBAL fleet, 
 
     public sealed record HandoverIn(
         [param: Required, RegularExpression(@"^\d{6}$")] string Code = "");
+
+    public sealed record ExtendHoldIn(
+        [param: Range(1, 60)] int Days = 0);
 
     public sealed record RtoIn(
         [param: StringLength(200)] string Note = "");

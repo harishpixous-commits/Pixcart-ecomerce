@@ -3200,6 +3200,15 @@
 "type": "string"
 }
 ],
+"POST /api/seller/orders/{}/extend-pickup-hold": [
+{
+"format": "uuid",
+"in": "path",
+"name": "sub_id",
+"required": true,
+"type": "string"
+}
+],
 "POST /api/seller/orders/{}/ready-for-pickup": [
 {
 "format": "uuid",

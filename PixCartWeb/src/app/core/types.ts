@@ -653,6 +653,8 @@ export interface SellerOrder {
   /** store pickup: the customer collects it at the pickup point (no courier, no delivery partner) */
   is_pickup?: boolean;
   pickup_ready_at?: string | null;
+  /** the seller already gave extra days to collect (allowed once) */
+  pickup_extended?: boolean;
 }
 
 export interface SellerFleet {

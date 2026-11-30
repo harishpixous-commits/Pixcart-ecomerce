@@ -1387,6 +1387,7 @@ public class OrdersBAL(
             ["expected_delivery_at"] = s.ExpectedDeliveryAt?.ToString("o"),
             ["is_pickup"] = s.IsPickup, // the customer collects it at the pickup point (no courier, no delivery partner)
             ["pickup_ready_at"] = s.IsPickup ? s.ReadyForPickupAt?.ToString("o") : null,
+            ["pickup_extended"] = s.IsPickup && s.PickupExtendedAt is not null,
         };
         if (full)
         {
@@ -1798,6 +1799,37 @@ public class OrdersBAL(
         {
             Id = Guid.NewGuid(), ActorUserId = user.Id, Action = "suborder.handover",
             EntityType = "sub_order", EntityId = s.Id.ToString(), Detail = "", CreatedAt = DateTimeFunctions.UtcNow(),
+        }, uow.Transaction);
+        await uow.CommitAsync();
+        return SellerSubJson(s, o, await orders.ItemsAsync([s.Id]), full: true);
+    }
+
+    /// <summary>Store pickup: the seller gives the customer more days to collect. Once per package, 1 to hold_days extra, only while the package waits inside its hold.
+    /// The hold clock moves forward, the "collect it soon" note is re-armed, the customer is told.</summary>
+    public async Task<JsonObject> SellerExtendPickupHoldAsync(UserModel user, SellerModel seller, Guid subId, int days)
+    {
+        var hold = ((JsonObject)SettingsDAL.Merge(GrowthBAL.Defaults(), await settings.GetAsync("growth"))["store_pickup"]!).Int("hold_days");
+        await using var uow = await db.BeginAsync();
+        var (s, o) = await OwnSubAsync(seller.Id, subId, uow);
+        if (!s.IsPickup) throw new AppException("This order is not a store pickup", "not_pickup");
+        if (s.Status != "packed" || s.ReadyForPickupAt is not { } at)
+            throw new AppException("Only a package that is ready and waiting at the pickup point can be extended", "not_ready");
+        if (s.PickupExtendedAt is not null) throw new AppException("This package was already extended once", "already_extended");
+        if (days < 1 || days > hold) throw new AppException($"Extend by 1 to {hold} days", "bad_days");
+        var now = DateTimeFunctions.UtcNow();
+        if (at + TimeSpan.FromDays(hold) <= now) throw new AppException("The hold already ended, so this package can no longer be extended", "hold_over");
+        s.ReadyForPickupAt = at + TimeSpan.FromDays(days);
+        s.PickupExtendedAt = now;
+        await uow.ExecuteAsync("UPDATE sub_orders SET ready_for_pickup_at = @r, pickup_extended_at = @now, pickup_reminded_at = NULL WHERE id = @id", new { r = s.ReadyForPickupAt, now, id = s.Id });
+        await notify.NotifyUserAsync(o.UserId, "pickup_hold_extended", new Dictionary<string, string>
+        {
+            ["order_number"] = o.Number, ["code"] = s.DeliveryOtp,
+            ["until"] = (s.ReadyForPickupAt.Value + TimeSpan.FromDays(hold) + TimeSpan.FromMinutes(330)).ToString("dd MMM", CultureInfo.InvariantCulture),
+        }, $"/orders/{o.Id}");
+        await audit.InsertAsync(new AuditLogModel
+        {
+            Id = Guid.NewGuid(), ActorUserId = user.Id, Action = "suborder.extend_pickup_hold",
+            EntityType = "sub_order", EntityId = s.Id.ToString(), Detail = $"days={days}", CreatedAt = now,
         }, uow.Transaction);
         await uow.CommitAsync();
         return SellerSubJson(s, o, await orders.ItemsAsync([s.Id]), full: true);

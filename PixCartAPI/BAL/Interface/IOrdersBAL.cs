@@ -112,6 +112,7 @@ public interface IOrdersBAL
 
     /// <summary>Store pickup: the customer gives the code at the counter and the package is delivered.</summary>
     Task<JsonObject> SellerHandoverAsync(UserModel user, SellerModel seller, Guid subId, string code);
+    Task<JsonObject> SellerExtendPickupHoldAsync(UserModel user, SellerModel seller, Guid subId, int days);
 
     Task<int> ExpireUnpaidOrdersAsync();
     Task<IReadOnlyList<Guid>> PendingRefundIdsAsync();

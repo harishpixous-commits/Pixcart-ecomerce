@@ -86,6 +86,8 @@ public class SubOrderModel
     public string CancelReason { get; set; } = "";
     /// <summary>sub_orders.ready_for_pickup_at</summary>
     public DateTime? ReadyForPickupAt { get; set; }
+    /// <summary>The seller gave the customer extra days to collect (allowed once).</summary>
+    public DateTime? PickupExtendedAt { get; set; }
     /// <summary>sub_orders.pickup_code</summary>
     public string PickupCode { get; set; } = "";
     /// <summary>sub_orders.delivery_otp</summary>

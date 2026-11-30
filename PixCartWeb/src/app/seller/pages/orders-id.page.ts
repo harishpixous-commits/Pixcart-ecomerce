@@ -152,6 +152,14 @@ export class SellerFleetCard {
                     <svg [pcIcon]="KeyRound" class="h-4 w-4" /> Hand over
                   </button>
                 </div>
+                @if (!o.pickup_extended) {
+                  <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                    <span class="text-ink-soft">Customer needs more time? Give them extra days, once:</span>
+                    @for (d of extendDays; track d) {
+                      <button pcButton variant="secondary" (click)="act('extend-pickup-hold', { days: d }, 'Hold extended by ' + d + ' days. The customer has been told.')" [loading]="busy()" [attr.data-testid]="'pickup-extend-' + d">+{{ d }} days</button>
+                    }
+                  </div>
+                }
               } @else {
                 <p class="mt-1 text-sm text-ink-soft">The customer will collect this from your pickup point. Pack it, then mark it ready so they get their code.</p>
               }
@@ -331,6 +339,7 @@ export class SellerOrdersIdPage {
   protected readonly PackageCheck = PackageCheck;
   protected readonly KeyRound = KeyRound;
   protected readonly NON_DIGIT = /\D/g;
+  protected readonly extendDays = [2, 3, 7]; // store pickup: extra days the seller can give once
   protected readonly handoverCode = signal(""); // store pickup: the code the customer shows at the counter
   protected readonly FileText = FileText;
   protected readonly Printer = Printer;

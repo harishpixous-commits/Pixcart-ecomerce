@@ -2507,6 +2507,24 @@
 "title": "ShipIn"
 }
 },
+"POST /api/seller/orders/{}/extend-pickup-hold": {
+"required": true,
+"schema": {
+"properties": {
+"days": {
+"type": "integer",
+"maximum": 60,
+"minimum": 1,
+"title": "Days"
+}
+},
+"type": "object",
+"required": [
+"days"
+],
+"title": "ExtendHoldIn"
+}
+},
 "POST /api/seller/orders/{}/handover": {
 "required": true,
 "schema": {
