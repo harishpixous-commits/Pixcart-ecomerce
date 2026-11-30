@@ -2948,6 +2948,46 @@ public class CheckoutRulesTests(ApiFactory f) : ApiTest(f)
     }
 
     [Fact]
+    public async Task Another_partner_cannot_reach_a_trip_offered_to_a_partner()
+    {
+        var admin = await Admin();
+        var zoneId = Guid.NewGuid().ToString();
+        await ApiFactory.DbExecAsync("INSERT INTO delivery_zones (id, name, city, pincodes, is_active) VALUES (@zoneId, 'Chennai Central', 'Chennai', '[\"600001\",\"600028\",\"600040\"]', 1)", new { zoneId });
+        Assert.Equal(200, (await admin.Put("/api/admin/delivery/settings", new { auto_assign = false, fleet_mode = "zones" })).Status);
+        var (variantId, productId, sellerId) = await ShirtInStock("9400000731", "idor-fleet-shirt");
+        await ApiFactory.DbExecAsync("UPDATE warehouses SET city = 'Chennai', pincode = '600001' WHERE seller_id = @sellerId", new { sellerId });
+        await Refresh(productId);
+        var owner = await LoginPhone("9400000731", "Fleet Owner");
+        var (a, aId) = await ReadyPartnerAsync(admin, "9600000731", "Rider A", zoneId, 13.0830, 80.2710);
+        var (b, _) = await ReadyPartnerAsync(admin, "9600000732", "Rider B", zoneId, 13.0830, 80.2710);
+        var buyer = await LoginPhone("9600000733", "Fleet Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 1 });
+        var placed = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(placed.Status == 201, placed.ToString());
+        var subId = placed.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+        await owner.Post($"/api/seller/orders/{subId}/confirm");
+        await owner.Post($"/api/seller/orders/{subId}/ready-for-pickup");
+        var assigned = await admin.Post("/api/admin/delivery/assign", new { sub_order_id = subId, partner_id = aId });
+        Assert.Equal(200, assigned.Status);
+        var tripId = assigned.Json["id"]!.GetValue<string>();
+        var checks = new Dictionary<string, Res>
+        {
+            ["trip"] = await b.Get($"/api/delivery/trips/{tripId}"),
+            ["accept"] = await b.Post($"/api/delivery/offers/{tripId}/accept"),
+            ["reject"] = await b.Post($"/api/delivery/offers/{tripId}/reject", new { reason = "busy" }),
+            ["status"] = await b.Post($"/api/delivery/trips/{tripId}/status", new { to = "picked", code = "1234" }),
+            ["deliver"] = await b.Post($"/api/delivery/trips/{tripId}/deliver", new { code = "1234" }),
+            ["fail"] = await b.Post($"/api/delivery/trips/{tripId}/fail", new { reason = "not_available" }),
+            ["proof"] = await b.Get($"/api/delivery/trips/{tripId}/proof"),
+        };
+        var bad = checks.Where(kv => kv.Value.Status is not (403 or 404)).Select(kv => $"{kv.Key}={kv.Value.Status}").ToList();
+        Assert.True(bad.Count == 0, string.Join(", ", bad));
+        Assert.Equal(200, (await a.Get($"/api/delivery/trips/{tripId}")).Status);
+        Assert.Equal("offered", await ApiFactory.DbScalarAsync<string>("SELECT status FROM delivery_assignments WHERE id = @tripId", new { tripId }));
+    }
+
+    [Fact]
     public async Task Staff_offer_a_package_to_a_partner_who_can_decline_then_accept_and_pick_it_up_with_the_sellers_code()
     {
         var admin = await Admin();
