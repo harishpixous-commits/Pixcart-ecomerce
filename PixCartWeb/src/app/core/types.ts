@@ -395,6 +395,9 @@ export interface SubOrderView {
   tds?: Paise;
   seller_payout?: Paise;
   settlement_status?: string;
+  is_pickup?: boolean;
+  /** store pickup: where and when to collect; the code only once the seller marked it ready */
+  pickup?: { name: string; line1: string; line2: string; city: string; pincode: string; hours: string; contact_phone: string; ready_at: string | null; code: string } | null;
 }
 
 export interface CheckoutPayload {
@@ -647,6 +650,9 @@ export interface SellerOrder {
   timeline?: { from: string; to: string; actor: string; note: string; at: string }[];
   /** Own delivery fleet: whether the marketplace's partners deliver this order, its pickup code and partner. */
   fleet?: SellerFleet;
+  /** store pickup: the customer collects it at the pickup point (no courier, no delivery partner) */
+  is_pickup?: boolean;
+  pickup_ready_at?: string | null;
 }
 
 export interface SellerFleet {

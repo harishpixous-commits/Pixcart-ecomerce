@@ -108,16 +108,21 @@ export class SellerFleetCard {
           <pc-page-header [back]="{ href: '/seller/orders', label: 'Orders' }" [title]="'Order ' + o.number" [sub]="sub()" [withActions]="true">
             <ng-container ngProjectAs="[actions]">
               @if (o.status === "placed") {<button pcButton (click)="act('confirm', undefined, 'Order confirmed')" [loading]="busy()">Confirm order</button>}
-              @if (canHandOver()) {
+              @if (pickup() && !pickupReady() && ["confirmed", "packed"].includes(o.status)) {
+                <button pcButton (click)="act('ready-for-pickup', undefined, 'Ready for pickup. The customer has been told, with their code.')" [loading]="busy()" data-testid="pickup-ready">
+                  <svg [pcIcon]="PackageCheck" class="h-4 w-4" /> Ready for pickup
+                </button>
+              }
+              @if (canHandOver() && !pickup()) {
                 <button pcButton (click)="act('ready-for-pickup', undefined, 'Ready for pickup. A delivery partner is on the way.')" [loading]="busy()" data-testid="ready-for-pickup">
                   <svg [pcIcon]="PackageCheck" class="h-4 w-4" /> Ready for pickup
                 </button>
               }
-              @if (o.status === "confirmed") {<button pcButton [variant]="canHandOver() ? 'secondary' : 'primary'" (click)="act('pack', undefined, 'Marked as packed')" [loading]="busy()">Mark as packed</button>}
-              @if (o.status === "packed" && !fleetOnly() && provider() === "shiprocket") {
+              @if (o.status === "confirmed" && !pickup()) {<button pcButton [variant]="canHandOver() ? 'secondary' : 'primary'" (click)="act('pack', undefined, 'Marked as packed')" [loading]="busy()">Mark as packed</button>}
+              @if (o.status === "packed" && !fleetOnly() && !pickup() && provider() === "shiprocket") {
                 <button pcButton [variant]="canHandOver() ? 'secondary' : 'primary'" (click)="bookCourier()" [loading]="busy()"><svg [pcIcon]="Truck" class="h-4 w-4" /> Book courier pickup</button>
               }
-              @if (o.status === "packed" && !fleetOnly()) {
+              @if (o.status === "packed" && !fleetOnly() && !pickup()) {
                 <button pcButton [variant]="provider() === 'shiprocket' || canHandOver() ? 'secondary' : 'primary'" (click)="shipOpen.set(true)">{{ provider() === "shiprocket" ? "Ship on my own" : "Add shipping details" }}</button>
               }
               @if (o.fleet?.active && o.fleet?.choice && o.status === "packed" && !o.fleet?.partner) {
@@ -125,7 +130,7 @@ export class SellerFleetCard {
               }
               @if (o.label_url) {<a [href]="o.label_url" target="_blank" rel="noreferrer" class="inline-flex h-10 items-center gap-2 rounded-lg border border-line bg-white px-4 font-semibold">Shipping label</a>}
               @if (o.invoice_number) {<button pcButton variant="secondary" (click)="invoice(o)"><svg [pcIcon]="FileText" class="h-4 w-4" /> Invoice {{ o.invoice_number }}</button>}
-              @if (o.status === "shipped" && !o.fleet?.active) {<button pcButton (click)="act('deliver', undefined, 'Marked as delivered')" [loading]="busy()">Mark as delivered</button>}
+              @if (o.status === "shipped" && !o.fleet?.active && !pickup()) {<button pcButton (click)="act('deliver', undefined, 'Marked as delivered')" [loading]="busy()">Mark as delivered</button>}
               @if (o.status === "shipped" && o.shipping_provider === "manual") {
                 <button pcButton variant="secondary" (click)="rtoOpen.set(true)" data-testid="rto">Returned to me</button>
               }
@@ -136,6 +141,22 @@ export class SellerFleetCard {
             </ng-container>
           </pc-page-header>
           <pc-error-note [message]="error()" />
+          @if (pickup() && o.status === "packed") {
+            <section class="rounded-xl bg-white p-4" data-testid="pickup-card">
+              <h2 class="text-lg font-semibold">Store pickup</h2>
+              @if (pickupReady()) {
+                <p class="mt-1 text-sm text-ink-soft">The customer has their code. When they come to the counter, ask for it and enter it here. Do not read it out to them.</p>
+                <div class="mt-3 flex items-end gap-2">
+                  <pc-text-field label="Customer's 6 digit code" [value]="handoverCode()" (valueChange)="handoverCode.set($event.replace(NON_DIGIT, ''))" inputmode="numeric" [maxlength]="6" />
+                  <button pcButton (click)="act('handover', { code: handoverCode() }, 'Handed over. The order is delivered.')" [loading]="busy()" [disabled]="handoverCode().length !== 6" data-testid="pickup-handover">
+                    <svg [pcIcon]="KeyRound" class="h-4 w-4" /> Hand over
+                  </button>
+                </div>
+              } @else {
+                <p class="mt-1 text-sm text-ink-soft">The customer will collect this from your pickup point. Pack it, then mark it ready so they get their code.</p>
+              }
+            </section>
+          }
           <div class="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
             <section class="self-start rounded-xl bg-white p-4">
               <div class="mb-3 flex items-center justify-between">
@@ -308,6 +329,9 @@ export class SellerOrdersIdPage {
   protected readonly session = inject(SessionService);
   protected readonly Truck = Truck;
   protected readonly PackageCheck = PackageCheck;
+  protected readonly KeyRound = KeyRound;
+  protected readonly NON_DIGIT = /\D/g;
+  protected readonly handoverCode = signal(""); // store pickup: the code the customer shows at the counter
   protected readonly FileText = FileText;
   protected readonly Printer = Printer;
   protected readonly reasons = REJECT_REASONS;
@@ -332,6 +356,8 @@ export class SellerOrdersIdPage {
   protected readonly rtoOpen = signal(false); // the seller's courier brought the package back (RTO)
   protected readonly rtoNote = signal("");
   protected readonly provider = signal("manual");
+  protected readonly pickup = computed(() => !!this.o()?.is_pickup); // the customer collects it at the pickup point
+  protected readonly pickupReady = computed(() => !!this.o()?.is_pickup && !!this.o()?.pickup_ready_at);
 
   protected readonly sub = computed(() => {
     const o = this.o()!;
