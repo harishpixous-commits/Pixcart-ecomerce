@@ -1783,6 +1783,8 @@ public class OrdersBAL(
         if (!s.IsPickup) throw new AppException("This order is not a store pickup", "not_pickup");
         if (s.Status != "packed" || s.ReadyForPickupAt is null)
             throw new AppException("Mark the order ready for pickup first", "not_ready");
+        // a guessed code is six digits: at most 6 tries per package in 15 minutes, counted before the code is compared and kept even when it is wrong
+        await rateLimit.RateLimitAsync($"pickup-code:{s.Id}", 6, 900);
         if (code.Trim().Length == 0 || !CryptographicOperations.FixedTimeEquals(
                 System.Text.Encoding.UTF8.GetBytes(code.Trim()), System.Text.Encoding.UTF8.GetBytes(s.DeliveryOtp)))
             throw new AppException("That code does not match. Ask the customer for the code on their order page.", "wrong_code");
