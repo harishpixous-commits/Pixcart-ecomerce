@@ -41,6 +41,7 @@ from app.models import (
     Variant,
     Warehouse,
 )
+from app.routers.customer import ReportIn, file_review_report
 from app.routers.orders import run_refunds
 from app.services import inventory, product_page, review_settings, shipping
 from app.services import returns as returns_svc
@@ -539,17 +540,16 @@ async def seller_reviews(seller: SellerAccount, session: SessionDep, page: int =
 
 
 @router.post("/reviews/{review_id}/report")
-async def seller_report_review(review_id: uuid.UUID, body: dict, seller: ApprovedSeller, session: SessionDep) -> dict:
+async def seller_report_review(review_id: uuid.UUID, body: ReportIn, seller: ApprovedSeller, session: SessionDep) -> dict:
     """Sellers cannot remove reviews; they can ask staff to check one (abuse, wrong product, personal details)."""
-    from app.routers.customer import ReportIn, file_review_report
-
+    # typed body: an over-long reason answers 422 like the customer twin of this endpoint, not a 500
     if not (await review_settings.get(session))["seller_can_report"]:
         raise ApiError("Reporting reviews is switched off", "reports_off")
     r = await session.get(Review, review_id)
     p = await session.get(Product, r.product_id) if r else None
     if r is None or p.seller_id != seller.id:
         raise NotFound("Review")
-    return await file_review_report(session, r, seller.user_id, ReportIn.model_validate(body))
+    return await file_review_report(session, r, seller.user_id, body)
 
 
 # ----------------------------------------------------------------------------- product reports (customer feedback on listings)
