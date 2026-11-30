@@ -533,7 +533,7 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         var slow = new List<string>();
         foreach (var (who, path) in new (Api, string)[] { (buyer, "/api/catalog/products"), (buyer, "/api/catalog/products?q=shirt"), (buyer, "/api/catalog/products?q=shirt&sort=price_asc&page=5"), (buyer, "/api/catalog/suggest?q=shi"), (buyer, "/api/catalog/suggest?q=kovai"), (buyer, "/api/catalog/home"), (buyer, "/api/catalog/deals"), (buyer, "/api/catalog/top"), (buyer, "/api/catalog/categories"), (buyer, "/api/catalog/products?category=cat-big-shirt"), (buyer, "/api/catalog/products?in_stock=true&min_rating=3&sort=popular"), (buyer, "/api/catalog/products?q=silk&sort=price_asc&page=30"),
             (admin, "/api/admin/products"), (admin, "/api/admin/products?q=shirt"), (admin, "/api/admin/orders"), (admin, "/api/admin/orders?page=50"), (admin, "/api/admin/returns"), (admin, "/api/admin/refunds"), (admin, "/api/admin/payouts"),
-            (seller, "/api/seller/products"), (seller, "/api/seller/orders"), (seller, "/api/seller/orders?page=20"), (seller, "/api/seller/returns"), (seller, "/api/seller/payouts"), (buyer, "/api/orders") })
+            (seller, "/api/seller/products"), (seller, "/api/seller/orders"), (seller, "/api/seller/orders?page=20"), (seller, "/api/seller/returns"), (seller, "/api/seller/payouts"), (seller, "/api/seller/dashboard"), (buyer, "/api/orders") })
         {
             // the best of up to three tries: a slow query stays slow every time, a busy machine or a one-off pause does not
             long best = long.MaxValue;
