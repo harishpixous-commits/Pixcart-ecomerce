@@ -328,8 +328,6 @@ async def place_order(
         if not cfg["feature_coupons"]:
             raise ApiError("Coupons are not available right now", "coupons_off")
         # Placing the order is a second place to guess codes (the quote is the first): wrong ones are counted the same way, 30 an hour.
-        from datetime import timedelta
-
         from app.core.errors import TooManyRequests
         from app.models import RateLimitEvent
 
