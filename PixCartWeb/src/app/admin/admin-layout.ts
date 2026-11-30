@@ -11,7 +11,7 @@ import { ADMIN_ME_REFRESH, AdminContext, type AdminMe } from "../core/admin";
 import { api } from "../core/api";
 import { RouteState } from "../core/route-state";
 import { SessionService } from "../core/session";
-import { AdminShell, EMPTY_COUNTS, adminNav, type NavCounts } from "../shared/admin-shell/admin-shell";
+import { AdminShell, EMPTY_COUNTS, adminNav, blockedPage, type NavCounts } from "../shared/admin-shell/admin-shell";
 import { AdminPrefsService } from "../shared/admin-shell/prefs";
 import { Icon } from "../shared/ui/icon";
 import { PageLoader } from "../shared/ui/page-loader";
@@ -44,7 +44,14 @@ type Dashboard = {
         </div>
       </div>
     } @else {
-      <pc-admin-shell [title]="'Admin, ' + me()!.role_label" [items]="items()"><router-outlet /></pc-admin-shell>
+      <pc-admin-shell [title]="'Admin, ' + me()!.role_label" [items]="items()">
+        @if (blocked(); as page) {
+          <div class="rounded-xl bg-white p-6 ring-1 ring-black/5" role="alert" data-testid="no-access">
+            <h1 class="text-lg font-semibold">You do not have access to {{ page }}</h1>
+            <p class="mt-1 text-sm text-ink-soft">Your role ({{ me()!.role_label }}) does not include this page. Ask the owner to change your role if you need it.</p>
+          </div>
+        } @else {<router-outlet />}
+      </pc-admin-shell>
       @if (me()!.permissions.includes("assistant")) {<pc-assistant-dock />}
     }
   `,
@@ -61,6 +68,7 @@ export class AdminLayout {
   protected readonly isLogin = computed(() => this.path() === "/admin/login");
   // the owner requires two-step sign-in: until it is on, My account is the only page that works
   protected readonly mustSetUp = computed(() => Boolean(this.me()?.two_step_required));
+  protected readonly blocked = computed(() => blockedPage(this.path(), this.me()?.permissions ?? []));
   protected readonly items = computed(() => adminNav(this.me()?.permissions ?? [], this.counts()));
 
   constructor() {

@@ -14,7 +14,7 @@ import { GlassShell, RailShell, SidebarShell, TopnavShell } from "./shells";
 
 export { ADMIN_LAYOUTS, AdminPrefsService, LAYOUT_INFO, type AdminLayout } from "./prefs";
 export { LayoutPicker } from "./parts";
-export { EMPTY_COUNTS, adminNav, type AdminNavItem, type NavCounts } from "./nav";
+export { EMPTY_COUNTS, adminNav, blockedPage, type AdminNavItem, type NavCounts } from "./nav";
 
 @Component({
   selector: "pc-admin-shell",

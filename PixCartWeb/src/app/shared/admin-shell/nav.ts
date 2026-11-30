@@ -88,6 +88,17 @@ export function adminNav(permissions: string[], counts: NavCounts): AdminNavItem
   }));
 }
 
+/** The menu entry that owns this exact page when the staff member's role does not allow it (so the page can say so
+ *  plainly instead of loading and failing). Sub-pages are left to the server's own answer. */
+export function blockedPage(pathname: string, permissions: string[]): string | null {
+  const can = (p: string) => permissions.includes(p);
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (path === "/admin/account") return null; // everyone can reach their own account page (two-step setup)
+  const d = DEFS.find((x) => x.href === path);
+  if (!d || (d.any ? d.any.some(can) : can(d.p))) return null;
+  return d.label;
+}
+
 export interface NavSection {
   name: string;
   items: AdminNavItem[];
