@@ -616,6 +616,9 @@ public class OrdersDAL(IMySqlDapperHelper db)
     /// <summary>The ids of old unconfirmed packages, read without locks; the caller locks each order first, then its package.</summary>
     public Task<IEnumerable<(Guid Id, Guid OrderId)>> UnconfirmedIdsAsync(DateTime cutoff, IUnitOfWork uow) => uow.QueryAsync<(Guid Id, Guid OrderId)>(
         "SELECT id AS Id, order_id AS OrderId FROM sub_orders WHERE status = 'placed' AND created_at < @cutoff ORDER BY created_at LIMIT 50", new { cutoff });
+    /// <summary>Pickup packages ready since before the cutoff and still waiting at the counter.</summary>
+    public Task<IEnumerable<(Guid Id, Guid OrderId)>> UncollectedPickupIdsAsync(DateTime cutoff, IUnitOfWork uow) => uow.QueryAsync<(Guid Id, Guid OrderId)>(
+        "SELECT id AS Id, order_id AS OrderId FROM sub_orders WHERE is_pickup = 1 AND status = 'packed' AND ready_for_pickup_at IS NOT NULL AND ready_for_pickup_at < @cutoff ORDER BY ready_for_pickup_at LIMIT 50", new { cutoff });
     public Task<IEnumerable<SubOrderModel>> UnconfirmedForUpdateAsync(DateTime cutoff, IUnitOfWork uow) => uow.QueryAsync<SubOrderModel>(
         "SELECT * FROM sub_orders WHERE status = 'placed' AND created_at < @cutoff ORDER BY created_at LIMIT 50 FOR UPDATE SKIP LOCKED",
         new { cutoff });

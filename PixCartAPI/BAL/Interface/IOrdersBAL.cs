@@ -116,4 +116,5 @@ public interface IOrdersBAL
     Task<int> ExpireUnpaidOrdersAsync();
     Task<IReadOnlyList<Guid>> PendingRefundIdsAsync();
     Task<int> CancelUnconfirmedAsync();
+    Task<int> CancelUncollectedPickupsAsync();
 }

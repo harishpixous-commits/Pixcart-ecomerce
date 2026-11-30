@@ -1918,4 +1918,25 @@ public class OrdersBAL(
         }
         return n;
     }
+
+    /// <summary>Store pickup: a package ready for pickup and not collected within the hold days (Growth → Store pickup) is cancelled by the system; stock goes back and a paid order is refunded.</summary>
+    public async Task<int> CancelUncollectedPickupsAsync()
+    {
+        var days = ((JsonObject)SettingsDAL.Merge(GrowthBAL.Defaults(), await settings.GetAsync("growth"))["store_pickup"]!).Int("hold_days");
+        var cutoff = DateTimeFunctions.UtcNow() - TimeSpan.FromDays(days);
+        IReadOnlyList<(Guid Id, Guid OrderId)> candidates;
+        await using (var scan = await db.BeginAsync()) candidates = (await orders.UncollectedPickupIdsAsync(cutoff, scan)).ToList();
+        var n = 0;
+        // One transaction per package; order first, then the package, read again under the lock (same order as every cancel).
+        foreach (var (subId, orderId) in candidates)
+        {
+            await using var uow = await db.BeginAsync();
+            await orders.OrderForUpdateAsync(orderId, uow);
+            if (await orders.SubForUpdateAsync(subId, uow) is not { Status: "packed", IsPickup: true, ReadyForPickupAt: { } at } sub || at >= cutoff) continue;
+            await CancelSubOrderAsync(sub, "system", "The order was not collected from the pickup point in time", uow);
+            await uow.CommitAsync();
+            n++;
+        }
+        return n;
+    }
 }
