@@ -321,4 +321,7 @@ def enabled(cfg: Any, code: str) -> bool:
 
 
 def build(cfg: Any, code: str, timeout: float = 8.0):
+    if code not in ADAPTERS:
+        # one error type for every gateway problem, so process_refund's catch records it and the retry counter moves
+        raise GatewayError(f"Payment gateway '{code}' is not supported")
     return ADAPTERS[code](credentials(cfg, code), timeout)
