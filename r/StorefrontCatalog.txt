@@ -1,0 +1,2 @@
+Passed!  - Failed:     0, Passed:    51, Skipped:     0, Total:    51, Duration: 7 s - Tests.dll (net10.0)
+END
