@@ -43,6 +43,7 @@ _LOCK_SAVED_SEARCHES = 7_201_017
 _LOCK_REVIEW_REMINDERS = 7_201_019
 _LOCK_POINTS_EXPIRY = 7_201_030
 _LOCK_CAMPAIGNS = 7_201_018
+_LOCK_PICKUP_HOLD = 7_201_031
 _LOCK_SHIP_REMINDERS = 7_201_020
 _LOCK_AGENTS = 7_201_031
 _LOCK_PRODUCT_LIVE = 7_201_032
@@ -209,6 +210,17 @@ async def unconfirmed_job() -> None:
             log.info("auto-cancelled %d unconfirmed package(s)", n)
 
     await _with_lock(_LOCK_UNCONFIRMED, run)
+
+
+async def pickup_hold_job() -> None:
+    async def run(session):
+        from app.services.pickup import cancel_uncollected
+
+        n = await cancel_uncollected(session)
+        if n:
+            log.info("auto-cancelled %d uncollected pickup package(s)", n)
+
+    await _with_lock(_LOCK_PICKUP_HOLD, run)
 
 
 async def payouts_job() -> None:
@@ -380,6 +392,7 @@ def start_scheduler() -> AsyncIOScheduler:
     scheduler.add_job(refunds_job, "interval", minutes=5, id="retry_refunds", max_instances=1, coalesce=True)
     scheduler.add_job(cleanup_job, "interval", hours=6, id="cleanup", max_instances=1, coalesce=True)
     scheduler.add_job(notify_job, "interval", seconds=30, id="notify", max_instances=1, coalesce=True)
+    scheduler.add_job(pickup_hold_job, "interval", hours=1, id="pickup_hold", max_instances=1, coalesce=True)
     scheduler.add_job(unconfirmed_job, "interval", minutes=30, id="unconfirmed", max_instances=1, coalesce=True)
     scheduler.add_job(payouts_job, "cron", hour=PAYOUT_RUN_IST.hour, minute=PAYOUT_RUN_IST.minute, timezone=IST, id="payouts", max_instances=1, coalesce=True)
     scheduler.add_job(review_summary_job, "interval", hours=1, id="review_summaries", max_instances=1, coalesce=True)

@@ -108,3 +108,28 @@ async def handover(session: AsyncSession, sub: SubOrder, code: str) -> None:
 
 async def hold_days(session: AsyncSession) -> int:
     return int((await growth.get(session))["store_pickup"]["hold_days"])
+
+
+async def cancel_uncollected(session: AsyncSession) -> int:
+    """Job: a pickup package that has waited at the counter longer than the hold days is cancelled by the system (stock goes back, a paid
+    order is refunded). Same lock order as every cancel: the order, then the package, the status read again under the lock."""
+    from datetime import timedelta
+
+    from app.core.errors import Conflict
+    from app.services.orders import cancel_sub_order, lock_sub
+
+    cutoff = utcnow() - timedelta(days=await hold_days(session))
+    ids = list((await session.execute(select(SubOrder.id).where(
+        SubOrder.is_pickup.is_(True), SubOrder.status == "packed", SubOrder.ready_for_pickup_at.is_not(None), SubOrder.ready_for_pickup_at < cutoff,
+    ).order_by(SubOrder.ready_for_pickup_at).limit(50))).scalars())
+    done = 0
+    for sub_id in ids:
+        sub = await lock_sub(session, sub_id)
+        if sub is not None and sub.is_pickup and sub.status == "packed" and sub.ready_for_pickup_at is not None and sub.ready_for_pickup_at < cutoff:
+            try:
+                await cancel_sub_order(session, sub, actor="system", reason="The order was not collected from the pickup point in time")
+                done += 1
+            except Conflict:
+                pass
+        await session.commit()
+    return done
