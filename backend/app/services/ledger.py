@@ -256,6 +256,8 @@ async def apply_payout_webhook(session: AsyncSession, payout_id: str, status: st
     payout = (await session.execute(select(Payout).where(Payout.provider_payout_id == payout_id).with_for_update())).scalar_one_or_none()
     if payout is None:
         return
+    if status == "processed" and payout.status == "failed":
+        return  # a late or out-of-order "processed" after we already failed it: its entries went back to the balance and a new payout may carry them. Staff see it; it is never paid twice.
     if status == "processed" and payout.status != "paid":
         await mark_paid(session, payout, utr or "")
     elif status in ("failed", "reversed", "rejected", "cancelled") and payout.status not in ("failed", "cancelled"):
