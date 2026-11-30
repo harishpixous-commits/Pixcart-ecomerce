@@ -7,10 +7,10 @@ import { PageHeader } from "../../shared/portal-shell";
 import { PageLoader } from "../../shared/ui/page-loader";
 import { Button, ErrorNote, Field, Modal, Pill, Select, TextField, Toast } from "../../shared/ui/ui";
 
-type W = { id: string; code: string; name: string; line1: string; line2: string; city: string; state_code: string; pincode: string; contact_name: string; contact_phone: string; gstin: string; is_default: boolean; is_active: boolean; units: number; skus: number };
-const EMPTY = { code: "", name: "", line1: "", line2: "", city: "", state_code: "33", pincode: "", contact_name: "", contact_phone: "", gstin: "", is_active: true };
+type W = { id: string; code: string; name: string; line1: string; line2: string; city: string; state_code: string; pincode: string; contact_name: string; contact_phone: string; gstin: string; is_default: boolean; is_active: boolean; pickup_enabled?: boolean; pickup_hours?: string; units: number; skus: number };
+const EMPTY = { code: "", name: "", line1: "", line2: "", city: "", state_code: "33", pincode: "", contact_name: "", contact_phone: "", gstin: "", is_active: true, pickup_enabled: false, pickup_hours: "" };
 type F = typeof EMPTY;
-type TextKey = Exclude<keyof F, "is_active">;
+type TextKey = Exclude<keyof F, "is_active" | "pickup_enabled">;
 
 @Component({
   selector: "pc-seller-warehouses-page",
@@ -59,6 +59,10 @@ type TextKey = Exclude<keyof F, "is_active">;
             <pc-text-field label="Contact person" [value]="f().contact_name" (valueChange)="set('contact_name', $event)" />
             <pc-text-field label="Contact mobile" [value]="f().contact_phone" (valueChange)="set('contact_phone', $event)" [error]="fields()['contact_phone']" />
             <label class="flex items-center gap-2 sm:col-span-2"><input type="checkbox" class="accent-peacock" [checked]="f().is_active" (change)="f.set({ ...f(), is_active: $any($event.target).checked })" /> Ship orders from this warehouse</label>
+            <label class="flex items-center gap-2 sm:col-span-2"><input type="checkbox" class="accent-peacock" [checked]="f().pickup_enabled" (change)="f.set({ ...f(), pickup_enabled: $any($event.target).checked })" data-testid="wh-pickup" /> Customers can collect orders here (store pickup)</label>
+            @if (f().pickup_enabled) {
+              <pc-text-field class="sm:col-span-2" label="Pickup hours" [value]="f().pickup_hours" (valueChange)="set('pickup_hours', $event)" maxlength="120" hint="For example Mon to Sat, 10 am to 6 pm. Shown to the customer. Only works when the marketplace has store pickup switched on." />
+            }
             <button pcButton type="submit" class="self-start">Save warehouse</button>
           </form>
         </pc-modal>

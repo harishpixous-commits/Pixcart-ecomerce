@@ -35,7 +35,9 @@ type Quote = CartView & {
   address?: { instructions: string; lat: number | null; lng: number | null };
   address_id?: string;
 };
-type QuoteBody = { address_id: string; payment_method: PayMethod; coupon_code: string | null; tip_paise: number };
+type QuoteBody = { address_id: string; payment_method: PayMethod; coupon_code: string | null; tip_paise: number; pickup?: Record<string, string> };
+/** Store pickup: which seller packages can be collected, and from where (empty unless Admin switched it on). */
+type PickupPackage = { seller_id: string; seller_name: string; can_pick_up: boolean; points: { warehouse_id: string; name: string; line1: string; line2: string; city: string; pincode: string; hours: string; contact_phone: string }[]; items: { title: string; qty: number }[] };
 type QuoteResult = { ok: true; quote: Quote } | { ok: false; error: unknown };
 
 function newIdempotencyKey() {
@@ -44,7 +46,7 @@ function newIdempotencyKey() {
 
 /** What a quote was worked out for. The bill on screen is current when its key matches the choices on screen. */
 function quoteKey(body: QuoteBody, cartCount: number): string {
-  return [body.address_id, body.payment_method, body.coupon_code ?? "", body.tip_paise, cartCount].join("|");
+  return [body.address_id, body.payment_method, body.coupon_code ?? "", body.tip_paise, cartCount, JSON.stringify(body.pickup ?? {})].join("|");
 }
 
 function scrollToSection(id: string, focusSelector?: string) {
@@ -91,6 +93,32 @@ function scrollToSection(id: string, focusSelector?: string) {
 
             @if (opts()?.instructions_enabled && addressId() && !adding()) {
               <pc-instructions-section [text]="noteText()" (textChange)="setNote($event)" [save]="saveNote()" (saveChange)="saveNote.set($event)" />
+            }
+
+            @if (pickupPackages().length > 0 && addressId() && !adding()) {
+              <section class="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5 sm:p-5" data-testid="checkout-pickup">
+                <h2 class="text-lg font-semibold">Pick up or deliver</h2>
+                <p class="mt-1 text-sm text-ink-soft">Some sellers let you collect your order from their store. Collecting has no delivery fee.</p>
+                @for (p of pickupPackages(); track p.seller_id) {
+                  <fieldset class="mt-3 border-t border-line pt-3">
+                    <legend class="text-sm font-semibold">{{ p.seller_name }}</legend>
+                    <label class="flex items-start gap-2 py-1 text-sm">
+                      <input type="radio" [name]="'pickup-' + p.seller_id" [checked]="!pickup()[p.seller_id]" (change)="choosePickup(p.seller_id, null)" />
+                      <span>Deliver to my address</span>
+                    </label>
+                    @for (pt of p.points; track pt.warehouse_id) {
+                      <label class="flex items-start gap-2 py-1 text-sm">
+                        <input type="radio" [name]="'pickup-' + p.seller_id" [checked]="pickup()[p.seller_id] === pt.warehouse_id" (change)="choosePickup(p.seller_id, pt.warehouse_id)" data-testid="pickup-point" />
+                        <span>
+                          <span class="font-medium">Collect from {{ pt.name }}</span>
+                          <span class="block text-ink-soft">{{ pointAddress(pt) }}</span>
+                          @if (pt.hours) {<span class="block text-ink-soft">Open: {{ pt.hours }}</span>}
+                        </span>
+                      </label>
+                    }
+                  </fieldset>
+                }
+              </section>
             }
 
             @if (quote(); as q) {
@@ -194,6 +222,8 @@ export class ShopCheckoutPage {
   protected readonly offers = signal<OfferCoupon[]>([]);
   protected readonly tip = signal(0);
 
+  protected readonly pickup = signal<Record<string, string>>({}); // seller id -> warehouse id the shopper will collect from
+  protected readonly pickupPackages = signal<PickupPackage[]>([]);
   protected readonly quote = signal<Quote | null>(null);
   private readonly settledKey = signal<string | null>(null);
   protected readonly quoteError = signal<string | null>(null);
@@ -227,7 +257,9 @@ export class ShopCheckoutPage {
   protected readonly opts = computed(() => this.quote()?.checkout);
   private readonly request = computed<QuoteBody | null>(() => {
     const id = this.addressId();
-    return id ? { address_id: id, payment_method: this.method(), coupon_code: this.coupon(), tip_paise: this.tip() } : null;
+    if (!id) return null;
+    const pickup = this.pickup();
+    return { address_id: id, payment_method: this.method(), coupon_code: this.coupon(), tip_paise: this.tip(), ...(Object.keys(pickup).length ? { pickup } : {}) };
   });
   private readonly currentKey = computed(() => {
     const r = this.request();
@@ -276,7 +308,34 @@ export class ShopCheckoutPage {
     return q ? [...new Set(q.groups.flatMap((g) => g.lines.map((l) => l.product_id ?? "")).filter(Boolean))].slice(0, 20).join(",") : "";
   });
 
+  protected choosePickup(seller: string, warehouse: string | null): void {
+    this.pickup.update((cur) => {
+      if (warehouse) return { ...cur, [seller]: warehouse };
+      const { [seller]: _drop, ...rest } = cur;
+      return rest;
+    });
+  }
+
+  protected pointAddress(p: { line1: string; line2: string; city: string; pincode: string }): string {
+    return [p.line1, p.line2, p.city, p.pincode].filter(Boolean).join(", ");
+  }
+
   constructor() {
+    // Store pickup points for the packages in the cart. A choice that is no longer offered is dropped, never sent.
+    effect(() => {
+      const user = this.session.user();
+      this.session.cartCount();
+      if (!user) return;
+      untracked(() =>
+        api<{ enabled: boolean; packages: PickupPackage[] }>("/api/checkout/pickup-options")
+          .then((r) => {
+            this.pickupPackages.set(r.enabled ? r.packages.filter((p) => p.can_pick_up) : []);
+            this.pickup.update((cur) => Object.fromEntries(Object.entries(cur).filter(([seller, wh]) => r.packages.some((p) => p.seller_id === seller && p.points.some((x) => x.warehouse_id === wh)))));
+          })
+          .catch(() => this.pickupPackages.set([])),
+      );
+    });
+
     effect(() => {
       if (this.session.ready() && !this.session.user()) void this.router.navigateByUrl("/login?next=/checkout", { replaceUrl: true });
     });
@@ -415,6 +474,7 @@ export class ShopCheckoutPage {
           expected_total: quote.summary.grand_total,
           coupon_code: quote.coupon && !quote.coupon.error ? quote.coupon.code : null,
           tip_paise: quote.summary.tip ?? 0,
+          ...(Object.keys(this.pickup()).length ? { pickup: this.pickup() } : {}),
           buyer_gstin: withBiz ? this.gstin().trim() : "",
           buyer_business: withBiz ? this.business().trim() : "",
           instructions,

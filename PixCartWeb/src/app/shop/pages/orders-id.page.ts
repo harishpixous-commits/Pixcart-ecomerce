@@ -127,6 +127,22 @@ export class Progress {
                 </header>
                 <div class="flex flex-col gap-4 p-4 sm:p-5">
                   <pc-order-progress [sub]="s" />
+                  @if (s.is_pickup && s.pickup && s.status !== "cancelled") {
+                    <div class="rounded-xl bg-mist px-3 py-3 text-sm" data-testid="pickup-info">
+                      <p class="font-semibold">Collect from the store</p>
+                      <p class="mt-1 break-words">{{ pickupAddress(s.pickup) }}</p>
+                      @if (s.pickup.hours) {<p class="text-ink-soft">Open: {{ s.pickup.hours }}</p>}
+                      @if (s.pickup.contact_phone) {<p class="text-ink-soft">Phone: {{ s.pickup.contact_phone }}</p>}
+                      @if (s.pickup.code) {
+                        <p class="mt-2">
+                          Your code: <span class="text-lg font-bold tracking-widest" data-testid="pickup-code">{{ s.pickup.code }}</span>
+                          <span class="block text-ink-soft">Show it at the counter. Share it only when you collect.</span>
+                        </p>
+                      } @else if (s.status !== "delivered") {
+                        <p class="mt-2 text-ink-soft">We will tell you when it is ready to collect. Your code appears here then.</p>
+                      }
+                    </div>
+                  }
                   @if (o.fleet?.[s.id] && s.status !== "cancelled") {
                     <pc-delivery-tracking [orderId]="o.id" [subId]="s.id" [f]="o.fleet![s.id]" [packageStatus]="s.status" (changed)="refreshOrder()" />
                   }
@@ -296,6 +312,9 @@ export class ShopOrdersIdPage {
   protected readonly ChevronRight = ChevronRight;
 
   protected readonly ship = computed(() => shipTo(this.order()?.ship_to ?? {}));
+  protected pickupAddress(p: { name: string; line1: string; line2: string; city: string; pincode: string }): string {
+    return [p.name, p.line1, p.line2, p.city, p.pincode].filter(Boolean).join(", ");
+  }
   protected readonly active = computed(() => (this.order()?.sub_orders ?? []).some((s) => ["placed", "confirmed", "packed", "shipped"].includes(s.status)));
   protected readonly bill = computed(() => {
     const o = this.order()!;
