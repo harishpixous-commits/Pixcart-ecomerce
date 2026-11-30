@@ -70,7 +70,7 @@ public sealed class JobsWorker(IServiceScopeFactory scopes, AppSettings app, ILo
         }, Every(TimeSpan.FromHours(6))),
         new("unconfirmed", async sp => await sp.GetRequiredService<IOrdersBAL>().CancelUnconfirmedAsync(),
             Every(TimeSpan.FromMinutes(30))),
-        new("pickup_hold", async sp => await sp.GetRequiredService<IOrdersBAL>().CancelUncollectedPickupsAsync(),
+        new("pickup_hold", async sp => { var ob = sp.GetRequiredService<IOrdersBAL>(); await ob.RemindUncollectedPickupsAsync(); return await ob.CancelUncollectedPickupsAsync(); },
             Every(TimeSpan.FromHours(1))),
         new("payouts", async sp => await sp.GetRequiredService<IPayoutsBAL>().RunScheduledAsync(),
             DailyAtIst(10, 0)),

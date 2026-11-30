@@ -619,6 +619,9 @@ public class OrdersDAL(IMySqlDapperHelper db)
     /// <summary>Pickup packages ready since before the cutoff and still waiting at the counter.</summary>
     public Task<IEnumerable<(Guid Id, Guid OrderId)>> UncollectedPickupIdsAsync(DateTime cutoff, IUnitOfWork uow) => uow.QueryAsync<(Guid Id, Guid OrderId)>(
         "SELECT id AS Id, order_id AS OrderId FROM sub_orders WHERE is_pickup = 1 AND status = 'packed' AND ready_for_pickup_at IS NOT NULL AND ready_for_pickup_at < @cutoff ORDER BY ready_for_pickup_at LIMIT 50", new { cutoff });
+    /// <summary>Pickup packages inside the reminder window (not past the hold, not yet reminded).</summary>
+    public Task<IEnumerable<(Guid Id, Guid OrderId)>> PickupToRemindIdsAsync(DateTime from, DateTime holdCutoff, IUnitOfWork uow) => uow.QueryAsync<(Guid Id, Guid OrderId)>(
+        "SELECT id AS Id, order_id AS OrderId FROM sub_orders WHERE is_pickup = 1 AND status = 'packed' AND ready_for_pickup_at IS NOT NULL AND pickup_reminded_at IS NULL AND ready_for_pickup_at <= @from AND ready_for_pickup_at >= @holdCutoff ORDER BY ready_for_pickup_at LIMIT 100", new { from, holdCutoff });
     public Task<IEnumerable<SubOrderModel>> UnconfirmedForUpdateAsync(DateTime cutoff, IUnitOfWork uow) => uow.QueryAsync<SubOrderModel>(
         "SELECT * FROM sub_orders WHERE status = 'placed' AND created_at < @cutoff ORDER BY created_at LIMIT 50 FOR UPDATE SKIP LOCKED",
         new { cutoff });

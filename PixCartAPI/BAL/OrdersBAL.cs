@@ -1925,6 +1925,38 @@ public class OrdersBAL(
         return n;
     }
 
+    /// <summary>Store pickup: one in-app note per package when it has reminder_days (Admin → Growth → Store pickup, 0 = off) or fewer days left before the hold ends.
+    /// Runs before the cancel sweep, so a package already past the hold gets no note, only the cancel.</summary>
+    public async Task<int> RemindUncollectedPickupsAsync()
+    {
+        var cfg = (JsonObject)SettingsDAL.Merge(GrowthBAL.Defaults(), await settings.GetAsync("growth"))["store_pickup"]!;
+        int lead = cfg.Int("reminder_days"), hold = cfg.Int("hold_days");
+        if (lead <= 0) return 0;
+        var now = DateTimeFunctions.UtcNow();
+        IReadOnlyList<(Guid Id, Guid OrderId)> candidates;
+        await using (var scan = await db.BeginAsync()) candidates = (await orders.PickupToRemindIdsAsync(now - TimeSpan.FromDays(hold - lead), now - TimeSpan.FromDays(hold), scan)).ToList();
+        var sent = 0;
+        foreach (var (subId, orderId) in candidates)
+        {
+            await using var uow = await db.BeginAsync();
+            var o = await orders.OrderForUpdateAsync(orderId, uow) ?? throw new NotFoundException("Order");
+            if (await orders.SubForUpdateAsync(subId, uow) is not { Status: "packed", IsPickup: true, ReadyForPickupAt: { } at } s || at < now - TimeSpan.FromDays(hold)) continue;
+            if (await uow.QueryFirstOrDefaultAsync<DateTime?>("SELECT pickup_reminded_at FROM sub_orders WHERE id = @id", new { id = subId }) is not null) continue;   // once
+            await uow.ExecuteAsync("UPDATE sub_orders SET pickup_reminded_at = @now WHERE id = @id", new { now, id = subId });
+            var where = await pickupPoints.PointAsync(s.WarehouseId);
+            string W(string k) => where[k]!.GetValue<string>();
+            await notify.NotifyUserAsync(o.UserId, "pickup_hold_reminder", new Dictionary<string, string>
+            {
+                ["order_number"] = o.Number, ["code"] = s.DeliveryOtp, ["until"] = (at + TimeSpan.FromDays(hold) + TimeSpan.FromMinutes(330)).ToString("dd MMM", CultureInfo.InvariantCulture),
+                ["place"] = string.Join(", ", new[] { W("name"), W("line1"), W("city") }.Where(x => x.Length > 0)),
+                ["hours"] = W("hours").Length > 0 ? W("hours") : "store hours",
+            }, $"/orders/{o.Id}");
+            await uow.CommitAsync();
+            sent++;
+        }
+        return sent;
+    }
+
     /// <summary>Store pickup: a package ready for pickup and not collected within the hold days (Growth → Store pickup) is cancelled by the system; stock goes back and a paid order is refunded.</summary>
     public async Task<int> CancelUncollectedPickupsAsync()
     {
