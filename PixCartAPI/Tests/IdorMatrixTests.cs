@@ -49,4 +49,26 @@ public class IdorMatrixTests(ApiFactory f) : ApiTest(f)
         Assert.Equal(200, (await seller.Get($"/api/seller/orders/{sub}")).Status);
         Assert.Equal("placed", await ApiFactory.DbScalarAsync<string>("SELECT status FROM sub_orders WHERE id = @sub", new { sub }));
     }
+
+    [Fact]
+    public async Task Another_seller_cannot_edit_the_first_sellers_warehouse_stock_or_prices()
+    {
+        var (variantId, _, sellerId) = await CheckoutRulesTests.ShirtInStock("9400000421", "idor-wh-a");
+        await CheckoutRulesTests.ShirtInStock("9400000422", "idor-wh-b", "33KOVAI1234K2Z");
+        var owner = await LoginPhone("9400000421", "Owner Seller");
+        var other = await LoginPhone("9400000422", "Other Seller");
+        var wid = await ApiFactory.DbScalarAsync<Guid>("SELECT id FROM warehouses WHERE seller_id = @sellerId LIMIT 1", new { sellerId });
+        var before = await ApiFactory.DbScalarAsync<long>("SELECT price_paise FROM variants WHERE id = @variantId", new { variantId });
+        var checks = new Dictionary<string, Res>
+        {
+            ["warehouse edit"] = await other.Put($"/api/seller/warehouses/{wid}", new { code = "MAIN", name = "Taken over", line1 = "1 Some Road", city = "Chennai", state_code = "33", pincode = "600028", pickup_enabled = true }),
+            ["stock movements"] = await other.Get($"/api/seller/inventory/{variantId}/movements"),
+            ["variant edit"] = await other.Patch($"/api/seller/variants/{variantId}", new { price_paise = 100 }),
+        };
+        var bad = checks.Where(kv => kv.Value.Status is not (403 or 404)).Select(kv => $"{kv.Key}={kv.Value.Status}").ToList();
+        Assert.True(bad.Count == 0, string.Join(", ", bad));
+        Assert.Equal(before, await ApiFactory.DbScalarAsync<long>("SELECT price_paise FROM variants WHERE id = @variantId", new { variantId }));
+        Assert.NotEqual("Taken over", await ApiFactory.DbScalarAsync<string>("SELECT name FROM warehouses WHERE id = @wid", new { wid }));
+        Assert.True((await owner.Get($"/api/seller/inventory/{variantId}/movements")).Status < 400);
+    }
 }
