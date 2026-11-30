@@ -141,6 +141,17 @@ type F = { name: string; email: string; role: string; password: string };
                   </pc-field>
                 }
               </div>
+              @if (bundles().length) {
+                <div>
+                  <p class="text-sm font-medium">Add a bundle</p>
+                  <div class="mt-1 flex flex-wrap gap-2">
+                    @for (b of bundles(); track b.code) {
+                      <button type="button" class="rounded-full border border-ink-faint/40 px-3 py-1 text-sm hover:border-peacock hover:text-peacock" [title]="b.description" (click)="addBundle(b.code)">+ {{ b.name }}</button>
+                    }
+                  </div>
+                  <p class="mt-1 text-xs text-ink-faint">A bundle ticks the permissions below. You can still untick any of them. You can only add what you have yourself.</p>
+                </div>
+              }
               <pc-field label="What this role is for" for="rdesc"><textarea pcTextarea id="rdesc" rows="2" maxlength="300" [value]="d.description" (input)="setDraft({ description: $any($event.target).value })"></textarea></pc-field>
               <div class="grid gap-x-6 gap-y-1 md:grid-cols-2">
                 @for (g of groups(); track g[0]) {
@@ -181,6 +192,7 @@ export class AdminStaffPage {
   protected readonly staff = signal<Staff | null>(null);
   protected readonly roles = signal<Role[] | null>(null);
   protected readonly perms = signal<Perm[]>([]);
+  protected readonly bundles = signal<{ code: string; name: string; description: string; permissions: string[] }[]>([]);
   protected readonly adding = signal(false);
   protected readonly f = signal<F>({ name: "", email: "", role: "", password: "" });
   protected readonly draft = signal<Draft | null>(null);
@@ -203,6 +215,7 @@ export class AdminStaffPage {
       api<{ items: Role[] }>("/api/admin/roles"),
       api<{ items: Perm[] }>("/api/admin/permissions"),
     ]).then(([s, r, p]) => {
+      api<{ items: { code: string; name: string; description: string; permissions: string[] }[] }>("/api/admin/permission-bundles").then((b) => this.bundles.set(b.items), () => this.bundles.set([]));
       this.staff.set(s);
       this.roles.set(r.items);
       this.perms.set(p.items);
@@ -279,6 +292,12 @@ export class AdminStaffPage {
   protected cloneFrom(code: string): void {
     const r = this.roles()?.find((x) => x.code === code);
     if (r) this.setDraft({ permissions: r.permissions.filter((p) => this.isOwner() || this.mine().has(p)) });
+  }
+
+  protected addBundle(code: string): void {
+    const b = this.bundles().find((x) => x.code === code);
+    const d = this.draft();
+    if (b && d) this.setDraft({ permissions: [...new Set([...d.permissions, ...b.permissions.filter((p) => this.isOwner() || this.mine().has(p))])] });
   }
 
   protected togglePerm(code: string, on: boolean): void {
