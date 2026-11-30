@@ -77,6 +77,7 @@ def sub_out(s: SubOrder, o: Order, items: list[OrderItem], *, full: bool) -> dic
         "expected_delivery_at": s.expected_delivery_at.isoformat() if s.expected_delivery_at else None,
         "is_pickup": s.is_pickup,  # the customer collects it at the pickup point (no courier, no delivery partner)
         "pickup_ready_at": s.ready_for_pickup_at.isoformat() if s.is_pickup and s.ready_for_pickup_at else None,
+        "pickup_extended": s.is_pickup and s.pickup_extended_at is not None,
     }
     if full:
         # Full address only once the order is the seller's to fulfil (not while unpaid).
@@ -245,6 +246,25 @@ async def handover(sub_id: uuid.UUID, body: HandoverIn, seller: ApprovedSeller, 
         raise ApiError("This order is not a store pickup", "not_pickup")
     await pickup_svc.handover(session, s, body.code)
     audit(session, user, "suborder.handover", "sub_order", s.id)
+    await session.commit()
+    data = sub_out(s, o, (await _items(session, [s.id])).get(s.id, []), full=True)
+    data["fleet"] = await fleet_info(session, s, o)
+    return data
+
+
+class ExtendHoldIn(BaseModel):
+    days: int = Field(ge=1, le=60)
+
+
+@router.post("/orders/{sub_id}/extend-pickup-hold")
+async def extend_pickup_hold(sub_id: uuid.UUID, body: ExtendHoldIn, seller: ApprovedSeller, user: CurrentUser, session: SessionDep) -> dict:
+    """Store pickup: gives the customer more days to collect (once per package)."""
+    s, o = await _own_sub(session, seller.id, sub_id)
+    if not s.is_pickup:
+        raise ApiError("This order is not a store pickup", "not_pickup")
+    s = await lock_sub(session, s.id)
+    await pickup_svc.extend_hold(session, s, body.days)
+    audit(session, user, "suborder.extend_pickup_hold", "sub_order", s.id, f"days={body.days}")
     await session.commit()
     data = sub_out(s, o, (await _items(session, [s.id])).get(s.id, []), full=True)
     data["fleet"] = await fleet_info(session, s, o)

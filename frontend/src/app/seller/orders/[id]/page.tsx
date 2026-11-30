@@ -140,6 +140,16 @@ export default function SellerOrderDetail() {
                     <KeyRound className="h-4 w-4" /> Hand over
                   </Button>
                 </div>
+                {!o.pickup_extended && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                    <span className="text-ink-soft">Customer needs more time? Give them extra days, once:</span>
+                    {[2, 3, 7].map((d) => (
+                      <Button key={d} variant="secondary" onClick={() => act("extend-pickup-hold", { days: d }, `Hold extended by ${d} days. The customer has been told.`)} loading={busy} data-testid={`pickup-extend-${d}`}>
+                        +{d} days
+                      </Button>
+                    ))}
+                  </div>
+                )}
               </>
             ) : (
               <p className="mt-1 text-sm text-ink-soft">The customer will collect this from your pickup point. Pack it, then mark it ready so they get their code.</p>

@@ -180,6 +180,9 @@ EVENTS: dict[str, dict[str, tuple[str, str]]] = {
     "pickup_hold_reminder": {  # customer: the package will be given back to the seller soon
         "inapp": ("Collect {{order_number}} soon", "Your order is held at {{place}} ({{hours}}) until {{until}}. After that it is cancelled and refunded. Show code {{code}} at the counter."),
     },
+    "pickup_hold_extended": {  # customer: the seller gave more days to collect
+        "inapp": ("More time to collect {{order_number}}", "The seller extended your pickup. Your order is held until {{until}}. Show code {{code}} at the counter."),
+    },
     "delivery_partner_assigned": {  # customer
         "inapp": ("Delivery partner assigned", "{{partner}} will deliver {{item}}. You can track the delivery on your order page."),
     },

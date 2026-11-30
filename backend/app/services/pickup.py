@@ -114,6 +114,34 @@ async def hold_days(session: AsyncSession) -> int:
     return int((await growth.get(session))["store_pickup"]["hold_days"])
 
 
+async def extend_hold(session: AsyncSession, sub: SubOrder, days: int) -> None:
+    """Seller: gives the customer more days to collect. Once per package, at most hold_days extra, while the package is still waiting and
+    inside its hold. The hold clock moves forward (ready_for_pickup_at), the "collect it soon" note can go out again, the customer is told."""
+    from datetime import timedelta
+
+    from app.services.delivery import IST
+    from app.services.notify import notify
+
+    cfg = (await growth.get(session))["store_pickup"]
+    hold = timedelta(days=int(cfg["hold_days"]))
+    if sub.status != "packed" or sub.ready_for_pickup_at is None:
+        raise ApiError("Only a package that is ready and waiting at the pickup point can be extended", "not_ready")
+    if sub.pickup_extended_at is not None:
+        raise ApiError("This package was already extended once", "already_extended")
+    if days < 1 or days > int(cfg["hold_days"]):
+        raise ApiError(f"Extend by 1 to {int(cfg['hold_days'])} days", "bad_days")
+    if sub.ready_for_pickup_at + hold <= utcnow():
+        raise ApiError("The hold already ended, so this package can no longer be extended", "hold_over")
+    sub.ready_for_pickup_at = sub.ready_for_pickup_at + timedelta(days=days)
+    sub.pickup_extended_at = utcnow()
+    sub.pickup_reminded_at = None
+    order = await session.get(Order, sub.order_id)
+    user = await session.get(User, order.user_id)
+    if user is not None:
+        await notify(session, "pickup_hold_extended", user, {"order_number": order.number, "until": (sub.ready_for_pickup_at + hold).astimezone(IST).strftime("%d %b"),
+                     "code": sub.delivery_otp}, link=f"/orders/{order.id}")
+
+
 async def remind_uncollected(session: AsyncSession) -> int:
     """Job: one in-app note, once per package, when a pickup package has reminder_days (Admin > Growth > Store pickup, 0 = off) or fewer
     days left before the hold ends. Runs before the cancel sweep, so a package already past the hold gets no note, only the cancel."""
