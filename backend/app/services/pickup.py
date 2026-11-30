@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import InventoryLevel, Order, SubOrder, User, Warehouse
 from app.services import growth
 from app.core.errors import ApiError
+from app.core.deps import rate_limit
 from app.db import utcnow
 from app.services.orders import load_cart
 
@@ -100,7 +101,10 @@ async def handover(session: AsyncSession, sub: SubOrder, code: str) -> None:
 
     if sub.status != "packed" or sub.ready_for_pickup_at is None:
         raise ApiError("Mark the order ready for pickup first", "not_ready")
+    # a guessed code is six digits: at most 6 tries per package in 15 minutes, counted before the code is compared and kept even when it is wrong
+    await rate_limit(session, f"pickup-code:{sub.id}", limit=6, window_seconds=900)
     if not code.strip() or not secrets.compare_digest(code.strip(), sub.delivery_otp):
+        await session.commit()
         raise ApiError("That code does not match. Ask the customer for the code on their order page.", "wrong_code")
     await transition(session, sub, "shipped", "seller", "Handed over at the pickup point", announce=False)
     await transition(session, sub, "delivered", "seller", "Collected by the customer with the handover code")
