@@ -119,7 +119,7 @@ export default function StaffPage() {
               <td className="px-4 py-2.5">
                 {u.totp_enabled ? <Pill tone="green">On</Pill> : <Pill tone="red">Off</Pill>}
                 {u.totp_enabled && staff.can_manage_owners && !u.is_you && (
-                  <button className="ml-2 text-xs text-peacock underline" onClick={() => window.confirm(`Reset two-step sign-in for ${u.name}? Use this when they lost their phone.`) && run(() => api(`/api/admin/staff/${u.id}`, { method: "PATCH", body: { reset_two_step: true } }), "Two-step sign-in reset")}>Reset</button>
+                  <button className="ml-2 text-xs text-peacock underline" aria-label={`Reset two-step sign-in for ${u.name}`} onClick={() => window.confirm(`Reset two-step sign-in for ${u.name}? Use this when they lost their phone.`) && run(() => api(`/api/admin/staff/${u.id}`, { method: "PATCH", body: { reset_two_step: true } }), "Two-step sign-in reset")}>Reset</button>
                 )}
               </td>
               <td className="px-4 py-2.5 text-sm">{u.last_login_at ? dateTime(u.last_login_at) : "Never"}</td>
@@ -137,10 +137,10 @@ export default function StaffPage() {
             <table className="w-full min-w-[720px] text-sm">
               <thead>
                 <tr>
-                  <th className="py-2 text-left font-medium text-ink-faint">Permission</th>
+                  <th scope="col" className="py-2 text-left font-medium text-ink-faint">Permission</th>
                   {roles.map((r) => (
-                    <th key={r.code} className="px-2 text-center align-bottom font-medium">
-                      <button className="hover:text-peacock disabled:hover:text-ink" disabled={r.is_locked} title={r.is_locked ? "The owner role always has everything" : "Edit role"}
+                    <th key={r.code} scope="col" className="px-2 text-center align-bottom font-medium">
+                      <button className="hover:text-peacock disabled:hover:text-ink" aria-label={`${r.is_locked ? "Owner role, locked: " : "Edit role "}${r.name}`} disabled={r.is_locked} title={r.is_locked ? "The owner role always has everything" : "Edit role"}
                         onClick={() => { setError(null); setDraft({ code: r.code, name: r.name, description: r.description, permissions: r.permissions }); }}>
                         {r.name}
                       </button>
