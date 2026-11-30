@@ -16,6 +16,7 @@ from app.integrations import get as get_integrations
 from app.models import SubOrder, WebhookEvent
 from app.services import shipping
 from app.services.ledger import apply_payout_webhook
+from app.services.orders import lock_sub
 from app.services.orders import cancel_sub_order, transition
 
 router = APIRouter(prefix="/api/webhooks", tags=["webhooks"])
@@ -62,7 +63,8 @@ async def shiprocket(request: Request, session: SessionDep) -> dict:
     eid = f"{awb}:{status}:{data.get('current_timestamp', '')}"
     if not awb or not await _once(session, "shiprocket", eid, status):
         return {"ok": True}
-    sub = (await session.execute(select(SubOrder).where(SubOrder.tracking_number == awb).with_for_update())).scalar_one_or_none()
+    sub_id = (await session.execute(select(SubOrder.id).where(SubOrder.tracking_number == awb))).scalars().first()
+    sub = await lock_sub(session, sub_id) if sub_id is not None else None   # the order first, then the package, like every other flow (a package first could deadlock with the seller or the customer)
     if sub is None:
         await session.commit()
         return {"ok": True}
