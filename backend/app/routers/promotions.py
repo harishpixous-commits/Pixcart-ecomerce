@@ -179,8 +179,9 @@ async def deals_page(
     category: str | None = Query(default=None, max_length=90),
     min_discount: int | None = Query(default=None, ge=0, le=95),
     min_rating: float | None = Query(default=None, ge=0, le=5),
-    min_price: int | None = Query(default=None, ge=0),
-    max_price: int | None = Query(default=None, ge=0),
+    # int64 range, same as the .NET API's long binding: bigger values are a 422, not a database overflow
+    min_price: int | None = Query(default=None, ge=0, le=9_223_372_036_854_775_807),
+    max_price: int | None = Query(default=None, ge=0, le=9_223_372_036_854_775_807),
     sort: Literal["featured", "ending", "discount", "price_asc", "price_desc", "rating"] = "featured",
     page: int = Query(default=1, ge=1, le=200),
 ) -> dict:
