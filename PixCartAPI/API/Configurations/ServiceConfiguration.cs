@@ -65,7 +65,11 @@ public static class ServiceConfiguration
         if (settings.RunJobs && !settings.IsTest)
         {
             foreach (var t in typeof(BAL.AccessBAL).Assembly.GetTypes()
-                         .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IHostedService).IsAssignableFrom(t)))
+                         .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IHostedService).IsAssignableFrom(t)
+                                     // EngagementAlertsWorker duplicates JobsWorker's "alerts" job (same two BAL calls, same 10-minute
+                                     // cadence, no shared lock): both fired and shoppers got every back-in-stock and price-drop note twice.
+                                     // JobsWorker (reference: jobs.py) owns the schedule; the class stays for reference.
+                                     && t != typeof(BAL.BackgroundWorkerService.EngagementAlertsWorker)))
                 services.AddSingleton(typeof(IHostedService), t);
         }
 
