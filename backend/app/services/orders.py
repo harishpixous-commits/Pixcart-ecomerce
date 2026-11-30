@@ -327,7 +327,24 @@ async def place_order(
     if coupon_code:
         if not cfg["feature_coupons"]:
             raise ApiError("Coupons are not available right now", "coupons_off")
-        coupon = await evaluate(session, coupon_code, user.id, lines)
+        # Placing the order is a second place to guess codes (the quote is the first): wrong ones are counted the same way, 30 an hour.
+        from datetime import timedelta
+
+        from app.core.errors import TooManyRequests
+        from app.models import RateLimitEvent
+
+        miss_key = f"coupon-miss:{user.id}"
+        seen = (await session.execute(select(func.count()).select_from(RateLimitEvent).where(RateLimitEvent.key == miss_key, RateLimitEvent.created_at >= utcnow() - timedelta(hours=1)))).scalar_one()
+        if seen >= 30:
+            raise TooManyRequests("Too many wrong coupon codes. Please try again in a while.")
+        try:
+            coupon = await evaluate(session, coupon_code, user.id, lines)
+        except ApiError as exc:
+            if exc.code in ("coupon_invalid", "coupon_not_started", "coupon_expired", "coupon_exhausted", "coupon_used", "coupon_first_order", "coupon_not_applicable", "coupon_min_order"):
+                await session.rollback()   # the failed order leaves nothing behind except the count of this wrong code
+                session.add(RateLimitEvent(key=miss_key, created_at=utcnow()))
+                await session.commit()
+            raise
         # Lock the coupon so its usage limit holds under concurrent checkouts.
         locked = (await session.execute(select(Coupon).where(Coupon.id == coupon.coupon.id).with_for_update())).scalar_one()
         if locked.usage_limit is not None and locked.used_count >= locked.usage_limit:
