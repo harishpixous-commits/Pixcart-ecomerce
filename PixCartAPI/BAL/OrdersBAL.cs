@@ -135,7 +135,11 @@ public class OrdersBAL(
         if (!string.IsNullOrWhiteSpace(couponCode))
         {
             if (!cfg.Bool("feature_coupons")) throw new AppException("Coupons are not available right now", "coupons_off");
-            coupon = await coupons.EvaluateAsync(couponCode, user.Id, lines);
+            // Placing the order is a second place to guess codes (the quote is the first): wrong ones are counted the same way, 30 an hour.
+            var missKey = $"coupon-miss:{user.Id}";
+            if (await rateLimit.IsOverAsync(missKey, 30, 3600)) throw new AppException("Too many wrong coupon codes. Please try again in a while.", "rate_limited", 429);
+            try { coupon = await coupons.EvaluateAsync(couponCode, user.Id, lines); }
+            catch (AppException) { await rateLimit.CountAsync(missKey); throw; }
             var locked = await orders.CouponForUpdateAsync(coupon.Coupon.Id, uow);
             if (locked is not null && locked.UsageLimit is not null && locked.UsedCount >= locked.UsageLimit)
                 throw new AppException("This coupon has been fully used", "coupon_exhausted");
