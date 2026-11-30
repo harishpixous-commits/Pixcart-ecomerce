@@ -42,6 +42,15 @@ public class IntegrationDAL(IMySqlDapperHelper db)
     public Task DeleteTokenAsync(string provider) => db.ExecuteAsync("DELETE FROM integration_tokens WHERE provider = @provider", new { provider });
 
     /// <summary>The package with this courier tracking number, locked until the transaction ends.</summary>
-    public Task<SubOrderModel?> SubOrderByAwbForUpdateAsync(string awb, IDbTransaction tx) =>
+    public async Task<SubOrderModel?> SubOrderByAwbForUpdateAsync(string awb, IDbTransaction tx)
+    {
+        // One lock order everywhere: the order first, then its package (the seller, the customer and a partner all take them that way, so the package first could deadlock).
+        var orderId = await db.QueryFirstOrDefaultAsync<Guid?>("SELECT order_id FROM sub_orders WHERE tracking_number = @awb LIMIT 1", new { awb }, tx);
+        if (orderId is null) return null;
+        await db.QueryFirstOrDefaultAsync<Guid?>("SELECT id FROM orders WHERE id = @orderId FOR UPDATE", new { orderId }, tx);
+        return await SubOrderLockedByAwbAsync(awb, tx);
+    }
+
+    private Task<SubOrderModel?> SubOrderLockedByAwbAsync(string awb, IDbTransaction tx) =>
         db.QueryFirstOrDefaultAsync<SubOrderModel>("SELECT * FROM sub_orders WHERE tracking_number = @awb LIMIT 1 FOR UPDATE", new { awb }, tx);
 }

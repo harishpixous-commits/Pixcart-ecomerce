@@ -128,6 +128,7 @@ public partial class ReturnsBAL(
         if (!cfg.Bool("feature_returns"))
             throw new AppException("Returns are not available right now", "returns_off");
         await using var uow = await db.BeginAsync();
+        if (await orders.GetSubAsync(subOrderId) is { } plainSub) await orders.OrderForUpdateAsync(plainSub.OrderId, uow);   // the order first, then its package, like every other flow
         var sub = await orders.SubForUpdateAsync(subOrderId, uow);
         var order = sub is null ? null : await orders.GetOrderAsync(sub.OrderId);
         if (sub is null || order is null || order.UserId != user.Id)
