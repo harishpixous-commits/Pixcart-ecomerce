@@ -288,6 +288,6 @@ public static class GatewayConfig
     {
         "cashfree" => new CashfreeGateway(http, Credentials(c, code)), "phonepe" => new PhonePeGateway(http, Credentials(c, code)),
         "payu" => new PayUGateway(http, Credentials(c, code)), "stripe" => new StripeGateway(http, Credentials(c, code)),
-        _ => throw new ArgumentException("Unknown gateway"),
+        _ => throw new GatewayException($"Unknown gateway '{code}'"), // one error type: ProcessRefundAsync's catch records it and the retry counter moves
     };
 }
