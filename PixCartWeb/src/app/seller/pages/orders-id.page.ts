@@ -147,7 +147,7 @@ export class SellerFleetCard {
               @if (pickupReady()) {
                 <p class="mt-1 text-sm text-ink-soft">The customer has their code. When they come to the counter, ask for it and enter it here. Do not read it out to them.</p>
                 <div class="mt-3 flex items-end gap-2">
-                  <pc-text-field label="Customer's 6 digit code" [value]="handoverCode()" (valueChange)="handoverCode.set($event.replace(NON_DIGIT, ''))" inputmode="numeric" [maxlength]="6" />
+                  <pc-text-field label="Customer's 6 digit code" [value]="handoverCode()" (valueChange)="handoverCode.set($event.replace(NON_DIGIT, ''))" inputmode="numeric" autocomplete="off" [maxlength]="6" />
                   <button pcButton (click)="act('handover', { code: handoverCode() }, 'Handed over. The order is delivered.')" [loading]="busy()" [disabled]="handoverCode().length !== 6" data-testid="pickup-handover">
                     <svg [pcIcon]="KeyRound" class="h-4 w-4" /> Hand over
                   </button>
@@ -156,7 +156,7 @@ export class SellerFleetCard {
                   <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
                     <span class="text-ink-soft">Customer needs more time? Give them extra days, once:</span>
                     @for (d of extendDays; track d) {
-                      <button pcButton variant="secondary" (click)="act('extend-pickup-hold', { days: d }, 'Hold extended by ' + d + ' days. The customer has been told.')" [loading]="busy()" [attr.data-testid]="'pickup-extend-' + d">+{{ d }} days</button>
+                      <button pcButton variant="secondary" (click)="act('extend-pickup-hold', { days: d }, 'Hold extended by ' + d + ' days. The customer has been told.')" [loading]="busy()" [attr.aria-label]="'Give the customer ' + d + ' more days to collect'" [attr.data-testid]="'pickup-extend-' + d">+{{ d }} days</button>
                     }
                   </div>
                 }

@@ -128,14 +128,14 @@ export class Progress {
                 <div class="flex flex-col gap-4 p-4 sm:p-5">
                   <pc-order-progress [sub]="s" />
                   @if (s.is_pickup && s.pickup && s.status !== "cancelled") {
-                    <div class="rounded-xl bg-mist px-3 py-3 text-sm" data-testid="pickup-info">
+                    <div class="rounded-xl bg-mist px-3 py-3 text-sm" role="group" aria-label="Store pickup details" data-testid="pickup-info">
                       <p class="font-semibold">Collect from the store</p>
                       <p class="mt-1 break-words">{{ pickupAddress(s.pickup) }}</p>
                       @if (s.pickup.hours) {<p class="text-ink-soft">Open: {{ s.pickup.hours }}</p>}
                       @if (s.pickup.contact_phone) {<p class="text-ink-soft">Phone: {{ s.pickup.contact_phone }}</p>}
                       @if (s.pickup.code) {
                         <p class="mt-2">
-                          Your code: <span class="text-lg font-bold tracking-widest" data-testid="pickup-code">{{ s.pickup.code }}</span>
+                          Your code: <span class="text-lg font-bold tracking-widest" [attr.aria-label]="'Pickup code ' + s.pickup.code.split('').join(' ')" data-testid="pickup-code">{{ s.pickup.code }}</span>
                           <span class="block text-ink-soft">Show it at the counter. Share it only when you collect.</span>
                         </p>
                       } @else if (s.status !== "delivered") {
