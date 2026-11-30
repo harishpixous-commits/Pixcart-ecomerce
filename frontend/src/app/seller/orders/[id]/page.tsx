@@ -135,7 +135,7 @@ export default function SellerOrderDetail() {
               <>
                 <p className="mt-1 text-sm text-ink-soft">The customer has their code. When they come to the counter, ask for it and enter it here. Do not read it out to them.</p>
                 <div className="mt-3 flex items-end gap-2">
-                  <TextField label="Customer's 6 digit code" value={handoverCode} inputMode="numeric" maxLength={6} onChange={(e) => setHandoverCode(e.target.value.replace(/\D/g, ""))} />
+                  <TextField label="Customer's 6 digit code" value={handoverCode} inputMode="numeric" autoComplete="off" maxLength={6} onChange={(e) => setHandoverCode(e.target.value.replace(/\D/g, ""))} />
                   <Button onClick={() => act("handover", { code: handoverCode }, "Handed over. The order is delivered.")} loading={busy} disabled={handoverCode.length !== 6} data-testid="pickup-handover">
                     <KeyRound className="h-4 w-4" /> Hand over
                   </Button>
@@ -144,7 +144,7 @@ export default function SellerOrderDetail() {
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
                     <span className="text-ink-soft">Customer needs more time? Give them extra days, once:</span>
                     {[2, 3, 7].map((d) => (
-                      <Button key={d} variant="secondary" onClick={() => act("extend-pickup-hold", { days: d }, `Hold extended by ${d} days. The customer has been told.`)} loading={busy} data-testid={`pickup-extend-${d}`}>
+                      <Button key={d} variant="secondary" onClick={() => act("extend-pickup-hold", { days: d }, `Hold extended by ${d} days. The customer has been told.`)} loading={busy} aria-label={`Give the customer ${d} more days to collect`} data-testid={`pickup-extend-${d}`}>
                         +{d} days
                       </Button>
                     ))}

@@ -174,7 +174,7 @@ function OrderView() {
                   <DeliveryTracking orderId={order.id} subId={s.id} f={order.fleet[s.id]} packageStatus={s.status} onChanged={refreshOrder} />
                 )}
                 {s.is_pickup && s.pickup && s.status !== "cancelled" && (
-                  <div className="rounded-xl bg-mist px-3 py-3 text-sm" data-testid="pickup-info">
+                  <div className="rounded-xl bg-mist px-3 py-3 text-sm" role="group" aria-label="Store pickup details" data-testid="pickup-info">
                     <p className="font-semibold">Collect from the store</p>
                     <p className="mt-1 break-words">
                       {[s.pickup.name, s.pickup.line1, s.pickup.line2, s.pickup.city, s.pickup.pincode].filter(Boolean).join(", ")}
@@ -183,7 +183,7 @@ function OrderView() {
                     {s.pickup.contact_phone && <p className="text-ink-soft">Phone: {s.pickup.contact_phone}</p>}
                     {s.pickup.code ? (
                       <p className="mt-2">
-                        Your code: <span className="text-lg font-bold tracking-widest" data-testid="pickup-code">{s.pickup.code}</span>
+                        Your code: <span className="text-lg font-bold tracking-widest" aria-label={`Pickup code ${s.pickup.code.split("").join(" ")}`} data-testid="pickup-code">{s.pickup.code}</span>
                         <span className="block text-ink-soft">Show it at the counter. Share it only when you collect.</span>
                       </p>
                     ) : s.status !== "delivered" ? (
