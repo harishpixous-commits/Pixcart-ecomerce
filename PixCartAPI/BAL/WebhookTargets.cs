@@ -21,6 +21,7 @@ public sealed class PayoutWebhookTarget(AdminPayoutDAL data, INotifyBAL notify) 
         var p = await data.LockByProviderAsync(providerPayoutId, uow);
         if (p is null) return;
         var now = DateTimeFunctions.UtcNow();
+        if (status == "processed" && p.Status == "failed") return;   // late or out-of-order: we already failed it and its entries went back to the balance; never paid twice
         if (status == "processed" && p.Status != "paid")
         {
             if (p.Status == "cancelled") throw new AppException("Payout is already cancelled", "invalid_status", 409);
