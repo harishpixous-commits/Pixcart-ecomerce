@@ -110,7 +110,7 @@ cd backend
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env                       # edit DATABASE_URL if needed
-createdb pixcart
+createdb pixcart                           # on a POSIX-locale host use: createdb -E UTF8 -T template0 pixcart (initdb there defaults to SQL_ASCII, which breaks seeding)
 alembic upgrade head
 python -m scripts.seed --demo              # categories + demo sellers/products/coupons (omit --demo in production)
 python -m scripts.create_admin --email admin@yourdomain.in
