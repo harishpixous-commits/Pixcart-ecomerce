@@ -80,7 +80,7 @@ public partial class DeliveryFleetBAL(
         return 2 * r * Math.Asin(Math.Sqrt(a));
     }
 
-    private static string Code() => Random.Shared.Next(0, 10_000).ToString("D4");
+    private static string Code() => System.Security.Cryptography.RandomNumberGenerator.GetInt32(10_000).ToString("D4"); // a handover code: not the predictable generator
 
     private static long Long(JsonObject o, string key)
     {
