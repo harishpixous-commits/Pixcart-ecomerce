@@ -77,7 +77,7 @@ public class StorePickupHardeningTests(ApiFactory f) : ApiTest(f)
         await Task.WhenAll(hand, sweep);
         var state = (await seller.Get($"/api/seller/orders/{sub}")).Json["status"]!.GetValue<string>();
         Assert.Contains(state, new[] { "delivered", "cancelled" });
-        Assert.Equal(state == "delivered", hand.Result.Status == 200);
-        Assert.Equal(state == "cancelled" ? 1 : 0, sweep.Result);
+        Assert.Equal(state == "delivered", (await hand).Status == 200);
+        Assert.Equal(state == "cancelled" ? 1 : 0, await sweep);
     }
 }

@@ -236,7 +236,7 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         var u = await LoginPhone("9880000800", "Wish Racer");
         var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => u.Put($"/api/wishlist/{productId}")));
         Assert.All(results, x => Assert.True(x.Status == 200 || x.Status == 404, x.ToString()));
-        Assert.True(results.Any(x => x.Status == 200));
+        Assert.Contains(results, x => x.Status == 200);
         Assert.Equal(1, await ApiFactory.DbScalarAsync<int>("SELECT COUNT(*) FROM wishlist_items WHERE user_id = @id", new { id = u.Id }));
     }
 
@@ -762,7 +762,7 @@ public class OddBodiesTests(ApiFactory f) : ApiTest(f)
         string Csv(IEnumerable<Guid> order) => "id,stock\n" + string.Join("\n", order.Select(i => $"{i},25")) + "\n";
         var results = await Task.WhenAll(Enumerable.Range(0, 10).Select(n => tn.Post("/api/seller/variants/bulk-edit.csv?dry_run=false", Up(Csv(n % 2 == 0 ? ids : Enumerable.Reverse(ids))))));
         Assert.All(results, x => Assert.True(x.Status < 500, x.ToString()));
-        Assert.True(results.Any(x => x.Status == 200));
+        Assert.Contains(results, x => x.Status == 200);
         var stocks = await ApiFactory.DbQueryAsync<int>("SELECT stock FROM variants WHERE product_id = @productId", new { productId });
         Assert.All(stocks, st => Assert.Equal(25, st));
     }

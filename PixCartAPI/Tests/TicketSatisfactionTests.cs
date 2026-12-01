@@ -28,6 +28,6 @@ public class TicketSatisfactionTests(ApiFactory f):ApiTest(f)
         await buyer.Post($"/api/support/tickets/{tid}/rating",new{rating=2,comment="Slow"});Assert.Contains(await Inbox(),t=>t.StartsWith("Low rating on TK"));
         var tid2=(await buyer.Post("/api/support/tickets",new{category="order",subject="Thanks for the help",message="All fine now, thank you"})).Json["id"]!.GetValue<string>();
         await admin.Post($"/api/admin/tickets/{tid2}/reply",new{body="Great.",status="resolved"});await buyer.Post($"/api/support/tickets/{tid2}/rating",new{rating=5});
-        Assert.Single((await Inbox()).Where(t=>t.StartsWith("Low rating")));
+        Assert.Single(await Inbox(), t=>t.StartsWith("Low rating"));
     }
 }

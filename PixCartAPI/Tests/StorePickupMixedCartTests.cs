@@ -5,8 +5,6 @@ namespace Tests;
 /// <summary>Store pickup mixed carts: one seller pickup, another seller delivery.</summary>
 public class StorePickupMixedCartTests(ApiFactory f) : ApiTest(f)
 {
-    private Api? _admin;
-
     [Fact]
     public async Task A_cart_with_a_pickup_seller_and_a_delivery_seller_splits_cleanly()
     {
