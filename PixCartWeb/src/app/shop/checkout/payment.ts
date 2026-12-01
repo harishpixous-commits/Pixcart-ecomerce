@@ -123,7 +123,7 @@ export class PaymentMethods {
     const ways = this.regional.data().pay_methods;
     return LABELS.filter(([k]) => ways[k] !== false);
   });
-  protected readonly onlineText = computed(() => `${this.offered().map(([, t]) => t).join(", ").replace(/, ([^,]*)$/, " and $1")} via Razorpay`);
+  protected readonly onlineText = computed(() => this.offered().map(([, t]) => t).join(", ").replace(/, ([^,]*)$/, " and $1"));
   protected readonly chargedInRupees = computed(() => {
     const foreign = this.regional.shop() && this.regional.currency() !== "INR";
     return foreign && (this.method() === "cod" || this.regional.data().charge_in === "base");
