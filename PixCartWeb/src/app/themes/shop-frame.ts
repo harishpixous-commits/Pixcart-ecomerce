@@ -22,6 +22,7 @@ import { Logo } from "../shared/shop/shop-chrome";
 import { Icon } from "../shared/ui/icon";
 import { PcLink } from "../shared/ui/link";
 import { ShopRouteSkeleton } from "../shared/ui/skeletons";
+import { ShopAssistantPanel } from "../shop-assistant/widget";
 import { ThemeService } from "./context";
 import { BRAND_PRESET, findPreset } from "./manifest";
 import { SLOTS } from "./slots";
@@ -124,17 +125,14 @@ export class BackToTop {
   }
 }
 
-/** Opens the shop's help chat; the chat panel itself is ported by the shop-assistant module (it reads `open`). */
+/** Opens the shop's help chat; ShopAssistantPanel in shop-assistant/widget.ts reads `open` to show the panel. */
 @Injectable({ providedIn: "root" })
 export class ShopAssistantState {
   readonly open = signal(false);
   readonly config = signal<{ switched_on: boolean; name: string } | null>(null);
 }
 
-/**
- * The help assistant's launcher button (Admin → Shop assistant). TODO(shop-assistant module): port the chat panel from
- * components/shop-assistant/widget.tsx; it opens when ShopAssistantState.open() is true.
- */
+/** The help assistant's launcher button (Admin → Shop assistant). The chat panel is ShopAssistantPanel. */
 @Component({
   selector: "pc-shop-assistant",
   imports: [Icon],
@@ -164,7 +162,7 @@ export class ShopAssistantLauncher {
 
 @Component({
   selector: "pc-shop-frame",
-  imports: [NgComponentOutlet, RouterOutlet, MaintenancePage, MaintenanceBar, AppBanner, PreviewBar, ShopBackBar, BackToTop, RegionStrip, NewsletterBox, PromoPopup, ShopAssistantLauncher, CompareTray, ShopRouteSkeleton],
+  imports: [NgComponentOutlet, RouterOutlet, MaintenancePage, MaintenanceBar, AppBanner, PreviewBar, ShopBackBar, BackToTop, RegionStrip, NewsletterBox, PromoPopup, ShopAssistantLauncher, ShopAssistantPanel, CompareTray, ShopRouteSkeleton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: "contents" },
   template: `
@@ -187,6 +185,7 @@ export class ShopAssistantLauncher {
         <ng-container *ngComponentOutlet="slots().Footer" />
         @if (slots().MobileNav) {<ng-container *ngComponentOutlet="slots().MobileNav" />}
         <pc-shop-assistant />
+        <pc-shop-assistant-panel />
         <pc-compare-tray />
       </div>
     }
