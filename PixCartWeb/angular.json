@@ -57,8 +57,18 @@
             "stylePreprocessorOptions": {
               "includePaths": [
                 "node_modules"
-              ]
-            }
+              ],
+              "sass": {
+                "silenceDeprecations": [
+                  "import"
+                ]
+              }
+            },
+            "allowedCommonJsDependencies": [
+              "qrcode",
+              "leaflet",
+              "dijkstrajs"
+            ]
           },
           "configurations": {
             "production": {

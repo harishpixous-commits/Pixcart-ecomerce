@@ -88,13 +88,22 @@ public class CatalogBAL(
     {
         if (products.Count == 0) return [];
         var ids = products.Select(p => p.Id).ToList();
-        var imgs = await catalog.ImagesForAsync(ids);
-        var sellers = (await catalog.SellersAsync(products.Select(p => p.SellerId))).ToDictionary(s => s.Id);
-        var cfg = await platform.GetAsync();
-        var deals = cfg.Bool("feature_deals") ? await ActiveDealsForAsync(ids) : [];
-        var variants = (await catalog.ActiveVariantsAsync(ids)).GroupBy(v => v.ProductId).ToDictionary(g => g.Key, g => g.ToList());
-        var bought = cfg.Bool("pdp_bought_count") ? await catalog.UnitsSoldSinceAsync(ids, DateTimeFunctions.UtcNow().AddDays(-30)) : [];
-        var nb = (JsonObject)DAL.SettingsDAL.Merge(GrowthBAL.Defaults(), JsonHelper.Object(await sellerDb.QueryFirstOrDefaultAsync<string>("SELECT CAST(`value` AS CHAR) FROM platform_settings WHERE `key` = 'growth'")))["new_badge"]!;
+        var imgsTask = catalog.ImagesForAsync(ids);
+        var sellersTask = catalog.SellersAsync(products.Select(p => p.SellerId));
+        var cfgTask = platform.GetAsync();
+        var variantsTask = catalog.ActiveVariantsAsync(ids);
+        var nbTask = sellerDb.QueryFirstOrDefaultAsync<string>("SELECT CAST(`value` AS CHAR) FROM platform_settings WHERE `key` = 'growth'");
+        await Task.WhenAll(imgsTask, sellersTask, cfgTask, variantsTask, nbTask);
+        var imgs = await imgsTask;
+        var sellers = (await sellersTask).ToDictionary(s => s.Id);
+        var cfg = await cfgTask;
+        var variants = (await variantsTask).GroupBy(v => v.ProductId).ToDictionary(g => g.Key, g => g.ToList());
+        var dealsTask = cfg.Bool("feature_deals") ? ActiveDealsForAsync(ids) : Task.FromResult<Dictionary<Guid, JsonObject>>([]);
+        var boughtTask = cfg.Bool("pdp_bought_count") ? catalog.UnitsSoldSinceAsync(ids, DateTimeFunctions.UtcNow().AddDays(-30)) : Task.FromResult<Dictionary<Guid, long>>([]);
+        await Task.WhenAll(dealsTask, boughtTask);
+        var deals = await dealsTask;
+        var bought = await boughtTask;
+        var nb = (JsonObject)DAL.SettingsDAL.Merge(GrowthBAL.Defaults(), JsonHelper.Object(await nbTask))["new_badge"]!;
         DateTime? newSince = nb.Bool("enabled") ? DateTimeFunctions.UtcNow().AddDays(-nb.Int("days")) : null;
         var outp = new List<JsonObject>();
         foreach (var p in products)
@@ -221,14 +230,23 @@ public class CatalogBAL(
 
     private async Task<List<JsonObject>> RailAsync(string source, int n = 12) => await ProductCardsAsync((await catalog.RailAsync(source, n)).ToList());
 
-    public async Task<JsonObject> HomeRailsAsync() => new()
+    public async Task<JsonObject> HomeRailsAsync()
     {
-        ["categories"] = await CategoryTreeAsync(),
-        ["deals"] = Arr(await RailAsync("deals")),
-        ["new_arrivals"] = Arr(await RailAsync("new")),
-        ["top_rated"] = Arr(await RailAsync("top_rated")),
-        ["bestsellers"] = Arr(await RailAsync("bestsellers_sold")),
-    };
+        var categoriesTask = CategoryTreeAsync();
+        var dealsTask = RailAsync("deals");
+        var newTask = RailAsync("new");
+        var topRatedTask = RailAsync("top_rated");
+        var bestsellersTask = RailAsync("bestsellers_sold");
+        await Task.WhenAll(categoriesTask, dealsTask, newTask, topRatedTask, bestsellersTask);
+        return new()
+        {
+            ["categories"] = await categoriesTask,
+            ["deals"] = Arr(await dealsTask),
+            ["new_arrivals"] = Arr(await newTask),
+            ["top_rated"] = Arr(await topRatedTask),
+            ["bestsellers"] = Arr(await bestsellersTask),
+        };
+    }
 
     internal static JsonArray Arr(IEnumerable<JsonNode?> items) => new(items.ToArray());
 
@@ -350,18 +368,25 @@ public class CatalogBAL(
             eta = await SellerDeliveryAsync((await catalog.FacetSellerIdsAsync(facet)).ToList(), q.Pincode);
             if (q.Delivery is { } within) filter.SellerIds = eta.Where(e => e.Value.Days <= within).Select(e => e.Key).ToList();
         }
-        var total = await catalog.SearchCountAsync(filter);
-        var rows = (await catalog.SearchPageAsync(filter, q.Sort, pageSize, (q.Page - 1) * pageSize)).ToList();
+        var totalTask = catalog.SearchCountAsync(filter);
+        var rowsTask = catalog.SearchPageAsync(filter, q.Sort, pageSize, (q.Page - 1) * pageSize);
+        var brandsTask = catalog.FacetBrandsAsync(facet);
+        var tagsTask = catalog.FacetTagsJsonAsync(facet);
+        var priceRangeTask = catalog.FacetPriceRangeAsync(facet);
+        var catCountsTask = catalog.FacetCategoriesAsync(facet);
+        await Task.WhenAll(totalTask, rowsTask, brandsTask, tagsTask, priceRangeTask, catCountsTask);
+        var total = await totalTask;
+        var rows = (await rowsTask).ToList();
         // Most products first; equal counts in a fixed order: grouped in name order, then sorted by count (ResultSort).
-        var brands = ResultSort.Order((await catalog.FacetBrandsAsync(facet)).OrderBy(b => b.Name, TextCollation.Instance),
+        var brands = ResultSort.Order((await brandsTask).OrderBy(b => b.Name, TextCollation.Instance),
             (x, y) => y.Count.CompareTo(x.Count), cfg.Int("brand_filter_max"));
         var tagCounts = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var json in await catalog.FacetTagsJsonAsync(facet))
+        foreach (var json in await tagsTask)
             if (System.Text.Json.Nodes.JsonNode.Parse(json) is JsonArray ta)
                 foreach (var t in ta) { var name = t?.GetValue<string>() ?? ""; if (name.Length > 0) tagCounts[name] = tagCounts.GetValueOrDefault(name) + 1; }
         var topTags = tagCounts.OrderByDescending(x => x.Value).ThenBy(x => x.Key, StringComparer.Ordinal).Take(20).ToList();
-        var (priceMin, priceMax) = await catalog.FacetPriceRangeAsync(facet);
-        var catCounts = ResultSort.Order((await catalog.FacetCategoriesAsync(facet))
+        var (priceMin, priceMax) = await priceRangeTask;
+        var catCounts = ResultSort.Order((await catCountsTask)
                 .OrderBy(c => c.Name, TextCollation.Instance).ThenBy(c => c.Slug, TextCollation.Instance),
             (x, y) => y.Count.CompareTo(x.Count), 8);
         var delivery = q.Pincode != null ? eta.ToDictionary(e => e.Key, e => (string?)e.Value.Date) : null;
