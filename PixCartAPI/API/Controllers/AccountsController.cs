@@ -11,7 +11,7 @@ namespace API.Controllers;
 [ApiController]
 public class PincodeLookupController : ControllerBase
 {
-    [HttpGet("/api/pincode/{pincode}")]
+    [HttpGet("/api/pincode/{pincode}"), RouteGuard("public")]
     public IActionResult Lookup([RegularExpression("^[1-9][0-9]{5}$")] string pincode)
     {
         var result = IndianFormats.PincodeLookup(pincode);
@@ -128,10 +128,10 @@ public class CustomerAccountController(
         return new { ok = true };
     }
 
-    [HttpGet("/api/notifications/preferences"), SignedIn]
+    [HttpGet("/api/notifications/preferences"), SignedIn, RouteGuard("signed_in")]
     public async Task<object> GetPreferences() => await notify.GetPreferencesAsync(await me.RequireAsync());
 
-    [HttpPut("/api/notifications/preferences"), SignedIn]
+    [HttpPut("/api/notifications/preferences"), SignedIn, RouteGuard("signed_in")]
     public async Task<object> SetPreferences([FromBody] System.Text.Json.Nodes.JsonObject body) => await notify.SetPreferencesAsync(await me.RequireAsync(), body);
 
     // ---------------------------------------------------------------- support tickets

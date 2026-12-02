@@ -54,7 +54,7 @@ public class AdminProductsController(IProductModerationBAL products, IAdminProdu
         [param: Required, MinLength(1), MaxLength(50)] Guid[] ProductIds,
         [param: MaxLength(1000)] string Reason = "");
 
-    [HttpPost("products/bulk-action")]
+    [HttpPost("products/bulk-action"), RouteGuard("perm:catalog")]
     public async Task<JsonObject> BulkAction(BulkActionIn body) =>
         await products.BulkActionAsync(await current.RequireAsync(), body.Action, body.ProductIds, body.Reason.Trim());
 }
