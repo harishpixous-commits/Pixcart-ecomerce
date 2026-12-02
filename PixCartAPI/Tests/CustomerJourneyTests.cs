@@ -225,6 +225,58 @@ public class CustomerJourneyTests(ApiFactory f) : ApiTest(f)
         Assert.Empty(emptyCart.Json["groups"]!.AsArray());
     }
 
+    [Fact]
+    public async Task Full_return_journey_order_deliver_return_approve_receive_refund()
+    {
+        var admin = await Admin();
+        var (variantId, productId, _) = await CheckoutRulesTests.ShirtInStock("9400009905", "return-journey-shirt");
+        await RefreshAggregates(productId);
+
+        var buyer = await LoginPhone("9620009905", "Return Buyer");
+        var addr = await AddAddress(buyer, state: "33");
+        await buyer.Post("/api/cart/items", new { variant_id = variantId, qty = 2 });
+        var order = await buyer.Post("/api/orders", new { address_id = addr, payment_method = "cod", idempotency_key = Guid.NewGuid().ToString("N") });
+        Assert.True(order.Status == 201, order.ToString());
+        var oid = order.Json["order"]!["id"]!.GetValue<string>();
+        var sid = order.Json["order"]!["sub_orders"]![0]!["id"]!.GetValue<string>();
+
+        // Seller: confirm → pack → ship → deliver
+        var seller = await LoginPhone("9400009905", "Kovai Owner");
+        Assert.Equal(200, (await seller.Post($"/api/seller/orders/{sid}/confirm")).Status);
+        Assert.Equal(200, (await seller.Post($"/api/seller/orders/{sid}/pack")).Status);
+        Assert.Equal(200, (await seller.Post($"/api/seller/orders/{sid}/ship", new { courier_name = "DTDC", tracking_number = "JRNY-RTN-001" })).Status);
+        Assert.Equal(200, (await seller.Post($"/api/seller/orders/{sid}/deliver")).Status);
+
+        // Buyer: check returnable items
+        var returnable = (await buyer.Get($"/api/orders/{oid}/returnable")).Json;
+        var items = returnable["items"]![sid]!.AsArray()
+            .Select(i => new { order_item_id = i!["order_item_id"]!.GetValue<string>(), qty = i["qty_left"]!.GetValue<int>() }).ToArray();
+        Assert.NotEmpty(items);
+
+        // Buyer: create return request (1 of 2 units)
+        var ret = await buyer.Post("/api/returns", new { sub_order_id = sid, items = new[] { new { order_item_id = items[0].order_item_id, qty = 1 } }, reason = "size_fit", refund_upi = "buyer@okaxis" });
+        Assert.True(ret.Status == 201, ret.ToString());
+        var rid = ret.Json["id"]!.GetValue<string>();
+        var refundAmount = ret.Json["refund_amount"]!.GetValue<long>();
+        Assert.True(refundAmount > 0);
+
+        // Seller: approve the return
+        Assert.Equal(200, (await seller.Post($"/api/seller/returns/{rid}", new { action = "approve" })).Status);
+
+        // Seller: mark as received
+        Assert.Equal(200, (await seller.Post($"/api/seller/returns/{rid}", new { action = "received" })).Status);
+
+        // Admin: verify the return shows up
+        var adminReturns = await admin.Get("/api/admin/returns");
+        Assert.True(adminReturns.Json["total"]!.GetValue<long>() >= 1);
+
+        // Buyer: can still return the remaining unit
+        var returnable2 = (await buyer.Get($"/api/orders/{oid}/returnable")).Json;
+        var items2 = returnable2["items"]![sid]!.AsArray()
+            .Select(i => new { order_item_id = i!["order_item_id"]!.GetValue<string>(), qty = i["qty_left"]!.GetValue<int>() }).ToArray();
+        Assert.Contains(items2, i => i.qty == 1);
+    }
+
     private async Task RefreshAggregates(Guid productId)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
