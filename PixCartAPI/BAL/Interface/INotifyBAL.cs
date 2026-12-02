@@ -55,4 +55,10 @@ public interface INotifyBAL
 
     /// <summary>POST /api/notifications/read-all.</summary>
     Task MarkAllReadAsync(UserModel user);
+
+    static readonly string[] PreferenceCategories = ["order_updates", "promotions", "price_drops", "back_in_stock", "delivery_updates", "return_updates"];
+    static readonly string[] PreferenceChannels = ["push", "email", "sms"];
+
+    Task<object> GetPreferencesAsync(UserModel user);
+    Task<object> SetPreferencesAsync(UserModel user, System.Text.Json.Nodes.JsonObject prefs);
 }

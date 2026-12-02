@@ -16,4 +16,5 @@ public interface IProductModerationBAL
     Task<JsonObject> RejectAsync(UserModel admin, Guid productId, string reason);
     Task<JsonObject> SetUnitLimitAsync(UserModel admin, Guid productId, int maxQty);
     Task<JsonObject> SetPublishAtAsync(UserModel admin, Guid productId, DateTimeOffset? publishAt);
+    Task<JsonObject> BulkActionAsync(UserModel admin, string action, IReadOnlyList<Guid> productIds, string reason);
 }

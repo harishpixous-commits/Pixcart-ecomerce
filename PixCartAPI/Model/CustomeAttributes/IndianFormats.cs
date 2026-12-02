@@ -96,6 +96,38 @@ public static partial class IndianFormats
         return v;
     }
 
+    private static readonly IReadOnlyDictionary<string, string> PinToState = new Dictionary<string, string>
+    {
+        ["11"] = "07", ["110"] = "07", ["12"] = "06", ["13"] = "03", ["14"] = "03", ["15"] = "02", ["16"] = "04",
+        ["17"] = "05", ["20"] = "09", ["21"] = "09", ["22"] = "09", ["23"] = "09", ["24"] = "09", ["25"] = "09",
+        ["26"] = "09", ["27"] = "09", ["28"] = "09", ["30"] = "08", ["31"] = "08", ["32"] = "08", ["33"] = "08", ["34"] = "08",
+        ["36"] = "10", ["40"] = "27", ["41"] = "27", ["42"] = "27", ["43"] = "27", ["44"] = "27", ["45"] = "23",
+        ["46"] = "23", ["47"] = "23", ["48"] = "22", ["49"] = "22",
+        ["50"] = "36", ["51"] = "37", ["52"] = "37", ["53"] = "37", ["530"] = "37",
+        ["56"] = "29", ["57"] = "29", ["58"] = "29", ["59"] = "29",
+        ["60"] = "33", ["61"] = "33", ["62"] = "33", ["63"] = "33", ["64"] = "33",
+        ["605"] = "34",
+        ["67"] = "32", ["68"] = "32", ["69"] = "32",
+        ["70"] = "19", ["71"] = "19", ["72"] = "19", ["73"] = "19", ["74"] = "19",
+        ["75"] = "21", ["76"] = "21", ["77"] = "18", ["78"] = "18",
+        ["79"] = "14",
+        ["80"] = "10", ["81"] = "10", ["82"] = "20", ["83"] = "20", ["84"] = "10",
+        ["85"] = "11",
+        ["30"] = "08", ["38"] = "24", ["39"] = "24",
+        ["40"] = "27", ["403"] = "30",
+    };
+
+    public static (string StateCode, string StateName)? PincodeLookup(string pincode)
+    {
+        if (pincode.Length != 6 || !Pin().IsMatch(pincode)) return null;
+        for (var len = 3; len >= 2; len--)
+        {
+            if (PinToState.TryGetValue(pincode[..len], out var sc) && States.TryGetValue(sc, out var name))
+                return (sc, name);
+        }
+        return null;
+    }
+
     /// <summary>"Ravi  Electricals!" → "ravi-electricals" (at most maxLen characters; "item" when nothing is left).</summary>
     public static string Slugify(string? value, int maxLen = 80)
     {

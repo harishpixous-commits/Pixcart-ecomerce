@@ -1,10 +1,24 @@
+using System.ComponentModel.DataAnnotations;
 using API.Infrastructure;
 using BAL.Interface;
 using Microsoft.AspNetCore.Mvc;
+using Model.CustomeAttributes;
 using Model.DomainModel.Auth;
 using Utils;
 
 namespace API.Controllers;
+
+[ApiController]
+public class PincodeLookupController : ControllerBase
+{
+    [HttpGet("/api/pincode/{pincode}")]
+    public IActionResult Lookup([RegularExpression("^[1-9][0-9]{5}$")] string pincode)
+    {
+        var result = IndianFormats.PincodeLookup(pincode);
+        if (result is null) return NotFound(new { detail = "Unknown pincode" });
+        return Ok(new { pincode, state_code = result.Value.StateCode, state = result.Value.StateName });
+    }
+}
 
 /// <summary>Saved addresses (/api/addresses): the reference routers/addresses.py.</summary>
 [ApiController, SignedIn]
@@ -113,6 +127,12 @@ public class CustomerAccountController(
         await notify.MarkAllReadAsync(await me.RequireAsync());
         return new { ok = true };
     }
+
+    [HttpGet("/api/notifications/preferences"), SignedIn]
+    public async Task<object> GetPreferences() => await notify.GetPreferencesAsync(await me.RequireAsync());
+
+    [HttpPut("/api/notifications/preferences"), SignedIn]
+    public async Task<object> SetPreferences([FromBody] System.Text.Json.Nodes.JsonObject body) => await notify.SetPreferencesAsync(await me.RequireAsync(), body);
 
     // ---------------------------------------------------------------- support tickets
 
