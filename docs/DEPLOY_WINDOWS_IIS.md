@@ -73,7 +73,18 @@ Required:
 Payment (Razorpay), SMS (MSG91), email (SMTP), WhatsApp, push (Firebase), shipping (Shiprocket) and AI keys are
 entered later in **Admin → Integrations** (stored encrypted in the database); appsettings values are only defaults.
 
-## 6. First start
+## 6. Demo data (optional)
+
+To start with a working demo (products, sellers, orders), import the demo database and start the site:
+
+```powershell
+mysql -u pixcart -p pixcart < db\pixcart_demo_db.sql
+```
+
+The demo product and delivery images in `db\media\` are automatically copied to `var\media\` on the first start when
+the media directory is empty. The publish script already includes them in the package.
+
+## 7. First start
 
 1. Browse to the site: the database tables are created on the first request.
 2. Create the first admin on the server (PowerShell in the site folder):
@@ -84,13 +95,13 @@ entered later in **Admin → Integrations** (stored encrypted in the database); 
 4. Razorpay Dashboard → Webhooks: add `https://<your domain>/api/payments/razorpay/webhook` with the events listed in
    Admin → Integrations → Razorpay.
 
-## 7. Updates
+## 8. Updates
 
 Build a new package (step 3), then on the server: stop the site (or drop `app_offline.htm` into the folder), copy the
 new files over the old ones (keep `var\`, `logs\`, `appsettings.Production.json`, and `web.config` if you put settings
 in it), start the site. Database changes apply themselves on start.
 
-## 8. Checks and troubleshooting
+## 9. Checks and troubleshooting
 
 - `https://<domain>/api/health` → `{"status":"ok"}` (database reachable).
 - HTTP 500.30 / 502.5: the app did not start; set `stdoutLogEnabled="true"` in web.config and read `logs\stdout*.log`.

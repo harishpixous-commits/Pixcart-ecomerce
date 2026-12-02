@@ -27,4 +27,9 @@ New-Item -ItemType Directory -Force (Join-Path $Output "wwwroot") | Out-Null
 Copy-Item -Recurse -Force (Join-Path $browser.FullName "*") (Join-Path $Output "wwwroot")
 New-Item -ItemType Directory -Force (Join-Path $Output "logs") | Out-Null
 
+if (Test-Path "db\media") {
+    Write-Host "    Copying demo media for first-run seeding..."
+    Copy-Item -Recurse -Force "db\media" (Join-Path $Output "db\media")
+}
+
 Write-Host "Done: $Output"
