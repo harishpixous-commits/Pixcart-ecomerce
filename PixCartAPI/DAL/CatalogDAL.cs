@@ -463,4 +463,34 @@ public class CatalogDAL(IMySqlDapperHelper db, SearchDocumentCache searchDocs)
         var where = Where(f, p, true);
         return db.QueryAsync<Guid>($"SELECT DISTINCT p.seller_id FROM {from} WHERE {where}", p);
     }
+
+    // ── search analytics ──────────────────────────────────────────
+
+    public Task LogSearchQueryAsync(Guid id, string query, string normalized, int resultCount, string ip) =>
+        db.ExecuteAsync(
+            "INSERT INTO search_queries(id,query,normalized,result_count,ip,created_at)" +
+            "VALUES(@id,@query,@normalized,@resultCount,@ip,UTC_TIMESTAMP(6))",
+            new { id, query, normalized, resultCount, ip });
+
+    public Task<IEnumerable<(string Query, int Count)>> TopSearchQueriesAsync(int days, int limit) =>
+        db.QueryAsync<(string, int)>(
+            "SELECT normalized, COUNT(*) AS cnt FROM search_queries " +
+            "WHERE created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL @days DAY) " +
+            "GROUP BY normalized ORDER BY cnt DESC LIMIT @limit", new { days, limit });
+
+    public Task<IEnumerable<(string Query, int Count)>> ZeroResultQueriesAsync(int days, int limit) =>
+        db.QueryAsync<(string, int)>(
+            "SELECT normalized, COUNT(*) AS cnt FROM search_queries " +
+            "WHERE result_count = 0 AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL @days DAY) " +
+            "GROUP BY normalized ORDER BY cnt DESC LIMIT @limit", new { days, limit });
+
+    public async Task<(int Total, int ZeroResult, int Converted)> SearchStatsAsync(int days)
+    {
+        var rows = await db.QueryAsync<(int Total, int ZeroResult, int Converted)>(
+            "SELECT COUNT(*) AS Total, " +
+            "CAST(SUM(CASE WHEN result_count = 0 THEN 1 ELSE 0 END) AS SIGNED) AS ZeroResult, " +
+            "CAST(SUM(CASE WHEN converted = 1 THEN 1 ELSE 0 END) AS SIGNED) AS Converted " +
+            "FROM search_queries WHERE created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL @days DAY)", new { days });
+        return rows.FirstOrDefault();
+    }
 }

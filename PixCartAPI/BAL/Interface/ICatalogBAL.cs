@@ -76,4 +76,7 @@ public interface ICatalogBAL
 
     /// <summary>Products for a home section or card ("deals", "deals_live", "bestsellers", "top_rated", "new", "category", "manual"), as cards.</summary>
     Task<List<JsonObject>> ProductsForAsync(JsonObject config);
+
+    /// <summary>Admin: search query analytics for the last N days (top queries, zero-result queries, conversion stats).</summary>
+    Task<JsonObject> SearchAnalyticsAsync(int days);
 }

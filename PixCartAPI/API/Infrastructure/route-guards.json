@@ -150,6 +150,11 @@
     "guard": "perm:dashboard"
   },
   {
+    "method": "GET",
+    "path": "/api/admin/analytics/search",
+    "guard": "perm:dashboard"
+  },
+  {
     "method": "POST",
     "path": "/api/admin/assistant/actions/{action_id}/{decision_}",
     "guard": "perm:assistant_actions"

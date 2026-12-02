@@ -429,6 +429,8 @@ public class CatalogBAL(
                 ["price_max"] = priceMax,
             },
         };
+        if (text.Length > 0 && q.Page == 1)
+            _ = Task.Run(() => LogSearchQueryAsync(text, (int)Math.Min(total, int.MaxValue), ip));
         return (result, served);
     }
 
@@ -737,5 +739,41 @@ public class CatalogBAL(
                 return [];
         }
         return await ProductCardsAsync(rows.ToList());
+    }
+
+    // ── search analytics ──────────────────────────────────────────
+
+    private async Task LogSearchQueryAsync(string query, int resultCount, string ip)
+    {
+        try
+        {
+            var normalized = query.ToLowerInvariant().Trim();
+            if (normalized.Length > 200) normalized = normalized[..200];
+            if (query.Length > 200) query = query[..200];
+            await catalog.LogSearchQueryAsync(Guid.NewGuid(), query, normalized, resultCount, ip);
+        }
+        catch { /* fire-and-forget – never break search for analytics */ }
+    }
+
+    public async Task<JsonObject> SearchAnalyticsAsync(int days)
+    {
+        var statsTask = catalog.SearchStatsAsync(days);
+        var topTask = catalog.TopSearchQueriesAsync(days, 50);
+        var zeroTask = catalog.ZeroResultQueriesAsync(days, 50);
+        await Task.WhenAll(statsTask, topTask, zeroTask);
+        var (total, zeroResult, converted) = await statsTask;
+        return new JsonObject
+        {
+            ["days"] = days,
+            ["total_searches"] = total,
+            ["zero_result_searches"] = zeroResult,
+            ["converted_searches"] = converted,
+            ["zero_result_rate"] = total > 0 ? Math.Round(100.0 * zeroResult / total, 1) : 0,
+            ["conversion_rate"] = total > 0 ? Math.Round(100.0 * converted / total, 1) : 0,
+            ["top_queries"] = new JsonArray((await topTask).Select(t =>
+                (JsonNode)new JsonObject { ["query"] = t.Query, ["count"] = t.Count }).ToArray()),
+            ["zero_result_queries"] = new JsonArray((await zeroTask).Select(t =>
+                (JsonNode)new JsonObject { ["query"] = t.Query, ["count"] = t.Count }).ToArray()),
+        };
     }
 }
