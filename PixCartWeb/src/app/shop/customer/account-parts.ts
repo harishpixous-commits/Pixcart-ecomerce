@@ -283,3 +283,78 @@ export class PrivacySection {
     }
   }
 }
+
+/* ---------------------------------------------------------------- notification preferences */
+
+type Prefs = Record<string, Record<string, boolean>>;
+
+const CATEGORIES: [string, string][] = [
+  ["order_updates", "Order updates"],
+  ["delivery_updates", "Delivery updates"],
+  ["return_updates", "Return updates"],
+  ["promotions", "Promotions & offers"],
+  ["price_drops", "Price drop alerts"],
+  ["back_in_stock", "Back in stock alerts"],
+];
+const CHANNELS: [string, string][] = [["push", "Push"], ["email", "Email"], ["sms", "SMS"]];
+
+@Component({
+  selector: "pc-notification-preferences",
+  imports: [Spinner],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: "block" },
+  template: `
+    <section class="rounded-xl bg-white p-5">
+      <h2 class="mb-1 text-xl font-semibold">Notification preferences</h2>
+      <p class="mb-4 text-sm text-ink-soft">Choose what you'd like to hear about and how.</p>
+      @if (!prefs()) {
+        <div class="flex justify-center py-6"><svg pcSpinner class="h-6 w-6"></svg></div>
+      } @else {
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="border-b border-line text-left">
+                <th class="py-2 pr-4 font-medium text-ink-soft">Category</th>
+                @for (ch of channels; track ch[0]) {
+                  <th class="px-3 py-2 text-center font-medium text-ink-soft">{{ ch[1] }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (cat of categories; track cat[0]) {
+                <tr class="border-b border-line/50">
+                  <td class="py-3 pr-4 font-medium">{{ cat[1] }}</td>
+                  @for (ch of channels; track ch[0]) {
+                    <td class="px-3 py-3 text-center">
+                      <input type="checkbox" class="h-4 w-4 accent-peacock" [checked]="prefs()![cat[0]][ch[0]]" (change)="toggle(cat[0], ch[0])" />
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  `,
+})
+export class NotificationPreferences {
+  protected readonly prefs = signal<Prefs | null>(null);
+  protected readonly categories = CATEGORIES;
+  protected readonly channels = CHANNELS;
+  private readonly toast = inject(Toast);
+
+  constructor() {
+    api<Prefs>("/api/notifications/preferences").then((p) => this.prefs.set(p)).catch(quietly);
+  }
+
+  protected toggle(cat: string, ch: string): void {
+    const cur = this.prefs();
+    if (!cur) return;
+    const updated = { ...cur, [cat]: { ...cur[cat], [ch]: !cur[cat][ch] } };
+    this.prefs.set(updated);
+    api<Prefs>("/api/notifications/preferences", { method: "PUT", body: updated })
+      .then((p) => this.prefs.set(p))
+      .catch(() => this.toast.show("Could not save preferences", "error"));
+  }
+}
