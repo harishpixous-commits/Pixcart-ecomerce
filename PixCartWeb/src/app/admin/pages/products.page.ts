@@ -14,6 +14,7 @@ import { searchParam } from "../shared/admin-helpers";
 
 type Row = { id: string; title: string; slug: string; status: string; seller_name: string; image: string; price_from: number; mrp_from: number; submitted_at: string | null };
 type Data = Paged<Row> & { status_counts?: Record<string, number> };
+type BulkResult = { action: string; succeeded: number; skipped: number };
 
 const TABS = [["pending", "To review"], ["approved", "Live"], ["rejected", "Rejected"], ["draft", "Drafts"], ["archived", "Archived"], ["", "All"]];
 
@@ -29,14 +30,25 @@ const TABS = [["pending", "To review"], ["approved", "Live"], ["rejected", "Reje
       </pc-page-header>
       <pc-tabs [value]="status()" (valueChange)="tab($event)" [items]="tabs()" />
       <input pcInput placeholder="Search titles" [value]="q()" (input)="q.set($any($event.target).value); page.set(1)" class="mb-3 max-w-sm" aria-label="Search listings" />
+      @if (selected().size > 0) {
+        <div class="mb-3 flex items-center gap-3 rounded-lg border border-peacock/20 bg-peacock/5 px-4 py-2">
+          <span class="text-sm font-medium">{{ selected().size }} selected</span>
+          @if (status() === 'pending') {
+            <button class="rounded bg-leaf px-3 py-1 text-sm text-white" (click)="bulkApprove()">Approve</button>
+          }
+          <button class="rounded bg-vermilion px-3 py-1 text-sm text-white" (click)="bulkReject()">Reject</button>
+          <button class="ml-auto text-sm text-ink/60" (click)="clearSelection()">Clear</button>
+        </div>
+      }
       @if (!d()) {
         <pc-page-loader />
       } @else if (d()!.items.length === 0) {
         <pc-empty-state title="Nothing to review" [hasAction]="false" />
       } @else {
-        <pc-table [head]="['Listing', 'Seller', 'Price', 'Submitted', 'Status']">
+        <pc-table [head]="['', 'Listing', 'Seller', 'Price', 'Submitted', 'Status']">
           @for (p of d()!.items; track p.id) {
-            <tr class="hover:bg-mist/60">
+            <tr class="hover:bg-mist/60" [class.bg-peacock/5]="selected().has(p.id)">
+              <td class="w-10 px-2 py-3"><input type="checkbox" [checked]="selected().has(p.id)" (change)="toggleSelect(p.id)" aria-label="Select listing" /></td>
               <td class="px-4 py-3">
                 <a [pcLink]="'/admin/products/' + p.id" class="flex items-center gap-3">
                   <pc-product-image [src]="p.image" alt="" imgClass="h-12 w-12 shrink-0" />
@@ -66,6 +78,8 @@ export class AdminProductsPage {
   protected readonly q = signal("");
   protected readonly page = signal(1);
   protected readonly d = signal<Data | null>(null);
+  protected readonly selected = signal<Set<string>>(new Set());
+  private bulkBusy = false;
   protected readonly tabs = computed(() => {
     const c = this.d()?.status_counts ?? {};
     return TABS.map(([v, l]) => ({ value: v, label: l, count: v ? c[v] ?? 0 : undefined }));
@@ -81,9 +95,44 @@ export class AdminProductsPage {
     inject(DestroyRef).onDestroy(() => clearTimeout(t));
   }
 
+  protected clearSelection(): void {
+    this.selected.set(new Set<string>());
+  }
+
   protected tab(v: string): void {
     this.page.set(1);
+    this.clearSelection();
     const sellerId = this.sellerId();
     void this.router.navigateByUrl(`/admin/products?status=${v}${sellerId ? `&seller_id=${sellerId}` : ""}`);
+  }
+
+  protected toggleSelect(id: string): void {
+    const s = new Set(this.selected());
+    s.has(id) ? s.delete(id) : s.add(id);
+    this.selected.set(s);
+  }
+
+  protected async bulkApprove(): Promise<void> {
+    if (this.bulkBusy) return;
+    this.bulkBusy = true;
+    try {
+      const r = await api<BulkResult>("/api/admin/products/bulk-action", { method: "POST", body: { action: "approve", product_ids: [...this.selected()] } });
+      this.clearSelection();
+      this.page.set(this.page());
+      alert(`Approved ${r.succeeded} listing(s)${r.skipped ? `, ${r.skipped} skipped` : ""}`);
+    } catch { /* quietly */ } finally { this.bulkBusy = false; }
+  }
+
+  protected async bulkReject(): Promise<void> {
+    if (this.bulkBusy) return;
+    const reason = prompt("Reason for rejecting:");
+    if (!reason || reason.trim().length < 5) return;
+    this.bulkBusy = true;
+    try {
+      const r = await api<BulkResult>("/api/admin/products/bulk-action", { method: "POST", body: { action: "reject", product_ids: [...this.selected()], reason: reason.trim() } });
+      this.clearSelection();
+      this.page.set(this.page());
+      alert(`Rejected ${r.succeeded} listing(s)${r.skipped ? `, ${r.skipped} skipped` : ""}`);
+    } catch { /* quietly */ } finally { this.bulkBusy = false; }
   }
 }
