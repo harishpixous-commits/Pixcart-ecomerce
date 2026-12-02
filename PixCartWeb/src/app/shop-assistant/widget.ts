@@ -78,19 +78,20 @@ function chatKey(): string {
                       {{ m.working ? m.working + "…" : "" }}
                     </p>
                   }
-                  @if (!m.streaming && m.text && !m.id.startsWith("a-")) {
-                    <div class="flex items-center gap-1 opacity-0 transition group-hover/msg:opacity-100">
-                      <button (click)="feedback(m, 'up')" aria-label="Helpful" [class]="'rounded p-1 hover:bg-mist ' + (m.status === 'up' ? 'text-leaf' : 'text-ink-faint')">
-                        <svg [pcIcon]="ThumbsUp" class="h-3.5 w-3.5" />
-                      </button>
-                      <button (click)="feedback(m, 'down')" aria-label="Not helpful" [class]="'rounded p-1 hover:bg-mist ' + (m.status === 'down' ? 'text-vermilion' : 'text-ink-faint')">
-                        <svg [pcIcon]="ThumbsDown" class="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  }
                 </div>
               }
             </article>
+          }
+          @if (msgs().length >= 4 && !busy()) {
+            <div class="flex items-center justify-center gap-2 py-1 text-xs text-ink-faint">
+              Was this helpful?
+              <button type="button" (click)="rate(1)" aria-label="Helpful" [class]="'rounded p-1 ' + (sessionFeedback() === 1 ? 'text-leaf' : 'hover:text-ink')">
+                <svg [pcIcon]="ThumbsUp" class="h-4 w-4" />
+              </button>
+              <button type="button" (click)="rate(-1)" aria-label="Not helpful" [class]="'rounded p-1 ' + (sessionFeedback() === -1 ? 'text-vermilion' : 'hover:text-ink')">
+                <svg [pcIcon]="ThumbsDown" class="h-4 w-4" />
+              </button>
+            </div>
           }
         </div>
 
@@ -137,6 +138,7 @@ export class ShopAssistantPanel {
   protected readonly input = signal("");
   protected readonly busy = signal(false);
   protected readonly error = signal("");
+  protected readonly sessionFeedback = signal<number | null>(null);
   protected readonly dictating = signal(false);
   protected abort: AbortController | null = null;
   private dict: Listener | null = null;
@@ -199,9 +201,10 @@ export class ShopAssistantPanel {
       const existing = store.get("pc-chat-session");
       if (existing) {
         try {
-          const r = await api<{ id: string; messages: Msg[] }>(`/api/shop-assistant/sessions/${existing}`, { headers: hdrs });
+          const r = await api<{ id: string; messages: Msg[]; feedback: number | null }>(`/api/shop-assistant/sessions/${existing}`, { headers: hdrs });
           this.sessionId.set(r.id);
           this.msgs.set(r.messages);
+          this.sessionFeedback.set(r.feedback);
           return;
         } catch { store.set("pc-chat-session", ""); }
       }
@@ -300,11 +303,11 @@ export class ShopAssistantPanel {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); this.submit(); }
   }
 
-  protected async feedback(m: Msg, vote: "up" | "down"): Promise<void> {
-    const current = m.status === vote ? "" : vote;
-    this.msgs.update((all) => all.map((x) => (x.id === m.id ? { ...x, status: current || undefined } : x)));
+  protected async rate(v: 1 | -1): Promise<void> {
+    if (!this.sessionId()) return;
+    this.sessionFeedback.set(v);
     try {
-      await api(`/api/shop-assistant/messages/${m.id}/feedback`, { method: "POST", headers: this.headers(), body: { vote: current || null } });
+      await api(`/api/shop-assistant/sessions/${this.sessionId()}/feedback`, { method: "POST", headers: this.headers(), body: { value: v } });
     } catch { /* silent */ }
   }
 
