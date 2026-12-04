@@ -1,8 +1,6 @@
 /*
  * Delivery partner registration: start (name and city) → about you and photo → vehicle → documents → payouts →
  * review and submit. Each step saves as the partner goes, so they can stop and continue later on any device.
- * Port of frontend/src/app/delivery/register/page.tsx (Start, Wizard, About, Vehicle, Documents, Payouts, Review,
- * UnderReview).
  */
 
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, input, output, signal } from "@angular/core";
@@ -13,10 +11,12 @@ import { ApiError, api } from "../../core/api";
 import type { DeliveryOptions, IdProof, Partner, VehicleType } from "../../core/delivery-types";
 import { date } from "../../core/format";
 import { SessionService } from "../../core/session";
+import { TAMIL_NADU_DISTRICTS } from "../../core/tn-districts";
 import { cx } from "../../shared/ui/cx";
 import { Icon } from "../../shared/ui/icon";
 import { PcLink } from "../../shared/ui/link";
-import { Button, ErrorNote, Field, Input, Select, TextField, Textarea } from "../../shared/ui/ui";
+import { SearchSelect } from "../../shared/ui/search-select";
+import { Button, ErrorNote, Field, Select, TextField, Textarea } from "../../shared/ui/ui";
 import { PartnerGetTheApp } from "../components/install";
 import { PartnerService, deliveryOptions } from "../components/partner";
 import { UploadTile } from "../components/upload-tile";
@@ -46,7 +46,6 @@ const digits = (v: string) => v.replace(/\D/g, "");
 const upper = (v: string) => v.toUpperCase();
 const trimmed = (v: string) => v.trim();
 
-/** useSave(): busy, error and save(path, body) → onSaved(partner) */
 class Saver {
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
@@ -81,7 +80,7 @@ export class StepTitle {
 
 @Component({
   selector: "pc-register-start",
-  imports: [Icon, Button, ErrorNote, Field, Input, Select, TextField],
+  imports: [Icon, Button, ErrorNote, Field, SearchSelect, TextField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: "contents" },
   template: `
@@ -92,8 +91,8 @@ export class StepTitle {
       </div>
     } @else {
       <div class="mx-auto mt-4 max-w-md">
-        <div class="overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-black/5">
-          <div class="bg-gradient-to-br from-peacock to-peacock-dark p-6 text-white">
+        <div class="rounded-3xl bg-white shadow-sm ring-1 ring-black/5">
+          <div class="rounded-t-3xl bg-gradient-to-br from-peacock to-peacock-dark p-6 text-white">
             <span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/15"><svg [pcIcon]="Bike" class="h-7 w-7" /></span>
             <h1 class="mt-3 text-2xl font-bold">Become a delivery partner</h1>
             <p class="text-white/80">5 short steps. You can stop and continue later.</p>
@@ -102,13 +101,15 @@ export class StepTitle {
             <pc-error-note [message]="error()" />
             <pc-text-field label="Your full name (as on your ID)" autocomplete="name" [(value)]="name" [required]="true" [minlength]="2" [maxlength]="120" />
             <pc-field label="City you want to deliver in">
-              @if (cities().length) {
-                <select pcSelect [value]="city()" (change)="city.set($any($event.target).value)">
-                  @for (c of cities(); track c) {<option [value]="c" [selected]="c === city()">{{ c }}</option>}
-                </select>
-              } @else {
-                <input pcInput [value]="city()" (input)="city.set($any($event.target).value)" required minlength="2" />
-              }
+              <pc-search-select
+                [options]="districts"
+                [(value)]="city"
+                placeholder="Select Tamil Nadu district"
+                searchPlaceholder="Search Tamil Nadu district..."
+                emptyText="No matching Tamil Nadu district"
+                [invalid]="cityError()"
+                (changed)="cityError.set(false)"
+              />
             </pc-field>
             <button pcButton type="submit" size="lg" [loading]="busy()" class="rounded-xl">Start registration <svg [pcIcon]="ArrowRight" class="h-5 w-5" /></button>
           </form>
@@ -123,19 +124,28 @@ export class RegisterStart implements OnInit {
   private readonly partners = inject(PartnerService);
   protected readonly name = signal("");
   protected readonly city = signal("");
+  protected readonly cityError = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly cities = computed(() => Array.from(new Set(this.options().zones.map((z) => z.city))));
+  protected readonly districts = TAMIL_NADU_DISTRICTS;
   protected readonly Bike = Bike;
   protected readonly ArrowRight = ArrowRight;
 
   ngOnInit(): void {
     this.name.set(this.session.user()?.name ?? "");
-    this.city.set(this.options().zones[0]?.city ?? "");
+    const zoneCities = new Set(this.options().zones.map((z) => z.city));
+    const match = TAMIL_NADU_DISTRICTS.find((d) => zoneCities.has(d.value));
+    if (match) this.city.set(match.value);
   }
 
   protected async start(e: Event): Promise<void> {
     e.preventDefault();
+    if (!this.city().trim()) {
+      this.cityError.set(true);
+      this.error.set("Select the Tamil Nadu district you want to deliver in");
+      return;
+    }
+    this.cityError.set(false);
     this.busy.set(true);
     this.error.set(null);
     try {
@@ -151,7 +161,7 @@ export class RegisterStart implements OnInit {
 
 @Component({
   selector: "pc-register-about",
-  imports: [Icon, Button, ErrorNote, Field, Input, Select, TextField, Textarea, UploadTile, StepTitle],
+  imports: [Icon, Button, ErrorNote, Field, SearchSelect, Select, TextField, Textarea, UploadTile, StepTitle],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: "contents" },
   template: `
@@ -162,9 +172,15 @@ export class RegisterStart implements OnInit {
       <div class="grid gap-4 sm:grid-cols-2">
         <pc-text-field label="Full name (as on your ID)" [(value)]="name" [required]="true" [minlength]="2" />
         <pc-field label="City">
-          <input pcInput [value]="city()" (input)="city.set($any($event.target).value); zone.set('')" required minlength="2" list="partner-cities" />
+          <pc-search-select
+            [options]="districts"
+            [(value)]="city"
+            (changed)="zone.set('')"
+            placeholder="Select Tamil Nadu district"
+            searchPlaceholder="Search Tamil Nadu district..."
+            emptyText="No matching Tamil Nadu district"
+          />
         </pc-field>
-        <datalist id="partner-cities">@for (c of allCities(); track c) {<option [value]="c"></option>}</datalist>
       </div>
       @if (zones().length > 0) {
         <pc-field label="Area you prefer (the team confirms it)">
@@ -191,7 +207,7 @@ export class RegisterAbout implements OnInit {
   protected readonly city = signal("");
   protected readonly address = signal("");
   protected readonly zone = signal("");
-  protected readonly allCities = computed(() => Array.from(new Set(this.options().zones.map((z) => z.city))));
+  protected readonly districts = TAMIL_NADU_DISTRICTS;
   protected readonly zones = computed(() => {
     const city = this.city();
     return this.options().zones.filter((z) => !city || z.city.toLowerCase() === city.toLowerCase());
@@ -210,6 +226,10 @@ export class RegisterAbout implements OnInit {
     e.preventDefault();
     if (!this.partner().photo) {
       this.s.error.set("Add your photo. Customers see it when you deliver.");
+      return;
+    }
+    if (!this.city().trim()) {
+      this.s.error.set("Select your district.");
       return;
     }
     void this.s.save("/api/delivery/me", { name: this.name(), city: this.city(), address: this.address(), ...(this.zone() ? { zone_id: this.zone() } : {}) });

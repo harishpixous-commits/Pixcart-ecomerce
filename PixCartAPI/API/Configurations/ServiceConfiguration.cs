@@ -4,6 +4,7 @@ using API.Service;
 using BAL.Interface;
 using DAL.Helpers;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.OpenApi;
 using Model;
 using Utils;
@@ -205,6 +206,13 @@ public static class ServiceConfiguration
                         System.Text.RegularExpressions.Regex.IsMatch(name, @"-[A-Z0-9]{8}\.(js|css)$") ? "public, max-age=31536000, immutable" : "public, max-age=3600";
                 },
             });
+        }
+
+        if (settings.StorageBackend == "ftp" && !string.IsNullOrWhiteSpace(settings.FtpHost))
+            UseFtpMediaFallback(app, settings);
+
+        if (File.Exists(Path.Combine(web, "index.html")))
+        {
             var index = Path.Combine(web, "index.html");
             app.Use(async (ctx, next) =>
             {
@@ -221,6 +229,46 @@ public static class ServiceConfiguration
                 await ctx.Response.SendFileAsync(index);
             });
         }
+    }
+
+    private static void UseFtpMediaFallback(WebApplication app, AppSettings settings)
+    {
+        var contentTypes = new FileExtensionContentTypeProvider();
+        contentTypes.Mappings[".apk"] = "application/vnd.android.package-archive";
+        var mediaPrefix = settings.MediaBaseUrl;
+        var ftp = app.Services.GetRequiredService<IFTPHelpers>();
+
+        app.Use(async (ctx, next) =>
+        {
+            if (ctx.GetEndpoint() is not null ||
+                (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)) ||
+                !ctx.Request.Path.StartsWithSegments(mediaPrefix, out var remainder))
+            {
+                await next(ctx);
+                return;
+            }
+
+            var key = remainder.Value?.TrimStart('/') ?? "";
+            if (key.Length == 0 || key.Contains(".."))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            try
+            {
+                var bytes = await ftp.DownloadAsync($"media/{key}", ctx.RequestAborted);
+                ctx.Response.ContentType = contentTypes.TryGetContentType(key, out var mime) ? mime : "application/octet-stream";
+                ctx.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+                ctx.Response.ContentLength = bytes.Length;
+                if (!HttpMethods.IsHead(ctx.Request.Method))
+                    await ctx.Response.Body.WriteAsync(bytes, ctx.RequestAborted);
+            }
+            catch (NotFoundException)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+            }
+        });
     }
 
     private static void SeedDemoMedia(string mediaRoot, string contentRoot, ILogger log)

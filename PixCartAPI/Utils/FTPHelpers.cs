@@ -1,4 +1,5 @@
 using FluentFTP;
+using FluentFTP.Exceptions;
 using Utils.Interface;
 
 namespace Utils;
@@ -23,8 +24,15 @@ public class FTPHelpers(AppSettings settings) : IFTPHelpers
     {
         await using var c = Client();
         await c.AutoConnect(ct);
-        var bytes = await c.DownloadBytes(Full(remotePath), ct);
-        return bytes ?? throw new NotFoundException("File");
+        try
+        {
+            var bytes = await c.DownloadBytes(Full(remotePath), ct);
+            return bytes ?? throw new NotFoundException("File");
+        }
+        catch (FtpMissingObjectException)
+        {
+            throw new NotFoundException("File");
+        }
     }
 
     public async Task DeleteAsync(string remotePath, CancellationToken ct = default)
