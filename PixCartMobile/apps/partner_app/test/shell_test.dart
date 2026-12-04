@@ -10,7 +10,7 @@ void main() {
       child: const PartnerApp(),
     ));
     await tester.pumpAndSettle();
-    expect(find.textContaining('app'), findsWidgets);
+    expect(find.text('PixCart Partner'), findsOneWidget);
   });
 }
 

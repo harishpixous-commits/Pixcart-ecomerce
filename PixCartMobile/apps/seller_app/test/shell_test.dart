@@ -11,7 +11,7 @@ void main() {
       child: const SellerApp(),
     ));
     await tester.pumpAndSettle();
-    expect(find.textContaining('app'), findsWidgets);
+    expect(find.text('PixCart Seller'), findsOneWidget);
   });
 }
 
