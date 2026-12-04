@@ -8,7 +8,7 @@ void main() {
   testWidgets('the shell opens with the fallback site', (tester) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [siteProvider.overrideWith(_OfflineSite.new)],
-      child: const ShellApp(),
+      child: const SellerApp(),
     ));
     await tester.pumpAndSettle();
     expect(find.textContaining('app'), findsWidgets);
