@@ -69,7 +69,6 @@ class NotFoundScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.pc;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
