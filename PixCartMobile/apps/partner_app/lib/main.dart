@@ -16,6 +16,8 @@ class PartnerApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final siteAsync = ref.watch(siteProvider);
+    if (siteAsync.isLoading && !siteAsync.hasValue) return const PcSplash(name: 'PixCart', subtitle: 'Delivery Partner');
     final tokens = ref.watch(tokensProvider);
     final site = ref.watch(siteValueProvider);
     ref.watch(regionalProvider);

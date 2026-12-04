@@ -17,9 +17,11 @@ class PixCartApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final siteAsync = ref.watch(siteProvider);
+    if (siteAsync.isLoading && !siteAsync.hasValue) return const PcSplash(name: 'PixCart');
     final tokens = ref.watch(tokensProvider);
     final site = ref.watch(siteValueProvider);
-    ref.watch(regionalProvider); // sets the shopper's currency before prices show
+    ref.watch(regionalProvider);
     return MaterialApp.router(
       title: site.brandName.isEmpty ? AppConfig.appName : site.brandName,
       debugShowCheckedModeBanner: false,
