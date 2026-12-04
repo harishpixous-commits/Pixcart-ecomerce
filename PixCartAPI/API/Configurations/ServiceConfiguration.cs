@@ -177,6 +177,7 @@ public static class ServiceConfiguration
         // public images (local storage); product photos are immutable (new uploads get new names)
         var media = Path.GetFullPath(settings.MediaRoot);
         Directory.CreateDirectory(media);
+        SeedDemoMedia(media, app.Environment.ContentRootPath, app.Logger);
         app.UseStaticFiles(new StaticFileOptions
         {
             FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(media),
@@ -220,5 +221,32 @@ public static class ServiceConfiguration
                 await ctx.Response.SendFileAsync(index);
             });
         }
+    }
+
+    private static void SeedDemoMedia(string mediaRoot, string contentRoot, ILogger log)
+    {
+        var productsDir = Path.Combine(mediaRoot, "products");
+        if (Directory.Exists(productsDir) && Directory.EnumerateFiles(productsDir).Any()) return;
+        var candidates = new[]
+        {
+            Path.Combine(contentRoot, "..", "db", "media"),
+            Path.Combine(contentRoot, "..", "..", "db", "media"),
+            Path.Combine(contentRoot, "db", "media"),
+        };
+        var seed = candidates.FirstOrDefault(Directory.Exists);
+        if (seed is null) return;
+        var copied = 0;
+        foreach (var file in Directory.EnumerateFiles(seed, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(seed, file);
+            var dest = Path.Combine(mediaRoot, rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            if (!File.Exists(dest))
+            {
+                File.Copy(file, dest);
+                copied++;
+            }
+        }
+        if (copied > 0) log.LogInformation("Seeded {Count} demo media files from {Source}", copied, seed);
     }
 }

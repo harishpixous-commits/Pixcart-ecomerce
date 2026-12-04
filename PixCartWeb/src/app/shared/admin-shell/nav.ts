@@ -8,7 +8,7 @@
 import {
   BarChart3, Bell, Bike, Bot, ChartColumn, Cpu, FileClock, FileDown, Flag, FolderTree, Globe, IndianRupee, KeyRound, LayoutDashboard, LifeBuoy, LogIn,
   CornerUpRight, Layers, MapPinned, Megaphone, MessageCircleQuestion, MessageSquareText, MessageSquareWarning, MessagesSquare, Package, PackageCheck, Palette,
-  PanelsTopLeft, Plug, Radar, Receipt, Rocket, RotateCcw, Route, Settings, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Store, Tag,
+  PanelsTopLeft, Plug, Radar, Receipt, Rocket, RotateCcw, Route, Search, Settings, ShieldCheck, ShoppingBag, SlidersHorizontal, Sparkles, Store, Tag,
   Truck, Undo2, Users, Wallet, Zap, type LucideIconData,
 } from "lucide-angular";
 
@@ -58,6 +58,7 @@ const DEFS: Def[] = [
   { section: "Money and reports", href: "/admin/payouts", label: "Payouts", icon: IndianRupee, p: "payouts" },
   { section: "Money and reports", href: "/admin/reports", label: "Reports", icon: BarChart3, p: "reports" },
   { section: "Money and reports", href: "/admin/exports", label: "Exports", icon: FileDown, p: "dashboard" },
+  { section: "Money and reports", href: "/admin/search-analytics", label: "Search analytics", icon: Search, p: "dashboard" },
   { section: "Store and marketing", href: "/admin/storefront", label: "Storefront", icon: Palette, p: "marketing" },
   { section: "Store and marketing", href: "/admin/product-page", label: "Product page", icon: PanelsTopLeft, p: "settings" },
   { section: "Store and marketing", href: "/admin/checkout", label: "Checkout and fees", icon: Receipt, p: "settings" },

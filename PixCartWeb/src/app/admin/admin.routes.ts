@@ -49,6 +49,7 @@ import { AdminQuestionsPage } from "./pages/questions.page";
 import { AdminRefundsPage } from "./pages/refunds.page";
 import { AdminRegionalPage } from "./pages/regional.page";
 import { AdminReportsPage } from "./pages/reports.page";
+import { AdminSearchAnalyticsPage } from "./pages/search-analytics.page";
 import { AdminReturnsPage } from "./pages/returns.page";
 import { AdminPaymentsPage } from "./pages/payments.page";
 import { AdminGrowthPage } from "./pages/growth.page";
@@ -109,6 +110,7 @@ export const ADMIN_ROUTES: Routes = [
   { path: "refunds", component: AdminRefundsPage },
   { path: "regional", component: AdminRegionalPage },
   { path: "reports", component: AdminReportsPage },
+  { path: "search-analytics", component: AdminSearchAnalyticsPage },
   { path: "returns", component: AdminReturnsPage },
   { path: "growth", component: AdminGrowthPage },
   { path: "agents", component: AdminAgentsPage },

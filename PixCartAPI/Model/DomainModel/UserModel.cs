@@ -48,4 +48,6 @@ public partial class UserModel
     public DateTime CreatedAt { get; set; }
     /// <summary>users.updated_at</summary>
     public DateTime UpdatedAt { get; set; }
+    /// <summary>users.notification_preferences: JSON object with per-type channel toggles.</summary>
+    public string? NotificationPreferences { get; set; }
 }

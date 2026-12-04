@@ -13,13 +13,13 @@ import { AddressForm } from "../../shared/commerce/address-form";
 import { Icon } from "../../shared/ui/icon";
 import { PageLoader } from "../../shared/ui/page-loader";
 import { Button, ErrorNote, Pill, TextField, Toast } from "../../shared/ui/ui";
-import { PrivacySection, SavedCards, SignedInDevices } from "../customer/account-parts";
+import { NotificationPreferences, PrivacySection, SavedCards, SignedInDevices } from "../customer/account-parts";
 
 const KIND: Record<Address["kind"], string> = { home: "Home", work: "Work", other: "Other" };
 
 @Component({
   selector: "pc-shop-account-page",
-  imports: [Icon, PageLoader, Button, ErrorNote, Pill, TextField, AddressForm, PrivacySection, SavedCards, SignedInDevices],
+  imports: [Icon, PageLoader, Button, ErrorNote, Pill, TextField, AddressForm, NotificationPreferences, PrivacySection, SavedCards, SignedInDevices],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: "contents" },
   template: `
@@ -78,6 +78,7 @@ const KIND: Record<Address["kind"], string> = { home: "Home", work: "Work", othe
           }
         </section>
         <pc-saved-cards />
+        <pc-notification-preferences />
       </div>
     }
   `,

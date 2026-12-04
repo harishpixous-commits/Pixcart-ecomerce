@@ -306,4 +306,36 @@ public class NotifyBAL(
     }
 
     public Task MarkAllReadAsync(UserModel user) => dal.MarkAllReadAsync(user.Id, DateTimeFunctions.UtcNow());
+
+    public async Task<object> GetPreferencesAsync(UserModel user)
+    {
+        var raw = await db.ExecuteScalarAsync<string?>("SELECT notification_preferences FROM users WHERE id = @id", new { id = user.Id });
+        var prefs = string.IsNullOrEmpty(raw) ? new JsonObject() : JsonNode.Parse(raw) as JsonObject ?? new JsonObject();
+        var result = new JsonObject();
+        foreach (var cat in INotifyBAL.PreferenceCategories)
+        {
+            var catObj = prefs[cat] as JsonObject ?? new JsonObject();
+            var entry = new JsonObject();
+            foreach (var ch in INotifyBAL.PreferenceChannels)
+                entry[ch] = catObj[ch]?.GetValue<bool>() ?? true;
+            result[cat] = entry;
+        }
+        return result;
+    }
+
+    public async Task<object> SetPreferencesAsync(UserModel user, JsonObject prefs)
+    {
+        var clean = new JsonObject();
+        foreach (var cat in INotifyBAL.PreferenceCategories)
+        {
+            if (prefs[cat] is not JsonObject catObj) continue;
+            var entry = new JsonObject();
+            foreach (var ch in INotifyBAL.PreferenceChannels)
+                entry[ch] = catObj[ch]?.GetValue<bool>() ?? true;
+            clean[cat] = entry;
+        }
+        await db.ExecuteAsync("UPDATE users SET notification_preferences = CAST(@json AS JSON) WHERE id = @id",
+            new { json = clean.ToJsonString(), id = user.Id });
+        return clean;
+    }
 }

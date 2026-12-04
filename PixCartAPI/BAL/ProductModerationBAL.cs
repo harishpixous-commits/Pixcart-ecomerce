@@ -189,4 +189,30 @@ public class ProductModerationBAL(
         p.RejectionReason = reason;
         return await DetailAsync(p);
     }
+
+    public async Task<JsonObject> BulkActionAsync(UserModel admin, string action, IReadOnlyList<Guid> productIds, string reason)
+    {
+        await access.RequireAsync(admin, "catalog");
+        if (action is not ("approve" or "reject")) throw new AppException("Action must be approve or reject", "invalid_action", 422);
+        if (action == "reject" && string.IsNullOrWhiteSpace(reason)) throw new AppException("A reason is required when rejecting", "missing_reason", 422);
+        var succeeded = new JsonArray();
+        var skipped = new JsonArray();
+        foreach (var pid in productIds.Distinct().Take(50))
+        {
+            try
+            {
+                if (action == "approve") await ApproveAsync(admin, pid);
+                else await RejectAsync(admin, pid, reason);
+                succeeded.Add(pid.ToString());
+            }
+            catch (Exception ex) when (ex is ConflictException or NotFoundException)
+            {
+                skipped.Add(new JsonObject { ["id"] = pid.ToString(), ["reason"] = ex.Message });
+            }
+        }
+        await db.ExecuteAsync(
+            "INSERT INTO audit_logs (actor_user_id, action, entity_type, entity_id, detail, created_at, id) VALUES (@actor, @action, 'product', 'batch', @detail, UTC_TIMESTAMP(6), @id)",
+            new { actor = admin.Id, action = $"product.bulk_{action}", detail = $"{succeeded.Count}/{productIds.Count}", id = Guid.NewGuid() });
+        return new JsonObject { ["action"] = action, ["succeeded"] = succeeded.Count, ["skipped"] = skipped.Count, ["skipped_items"] = skipped };
+    }
 }
