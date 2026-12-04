@@ -77,9 +77,9 @@ class _GuestHome extends StatelessWidget {
         ]),
       ),
       const SizedBox(height: 8),
-      _InfoCard(icon: LucideIcons.clock, title: 'Flexible hours', text: 'Go online when you want. No fixed shifts.'),
-      _InfoCard(icon: LucideIcons.indianRupee, title: 'Weekly payouts', text: 'Earnings paid to your bank every week.'),
-      _InfoCard(icon: LucideIcons.mapPin, title: 'Deliver nearby', text: 'Get orders near you. Short trips, more runs.'),
+      const _InfoCard(icon: LucideIcons.clock, title: 'Flexible hours', text: 'Go online when you want. No fixed shifts.'),
+      const _InfoCard(icon: LucideIcons.indianRupee, title: 'Weekly payouts', text: 'Earnings paid to your bank every week.'),
+      const _InfoCard(icon: LucideIcons.mapPin, title: 'Deliver nearby', text: 'Get orders near you. Short trips, more runs.'),
     ]);
   }
 }
@@ -180,7 +180,7 @@ class _PartnerDashboard extends StatelessWidget {
             borderRadius: BorderRadius.circular(t.radiusXl),
           ),
           child: Column(children: [
-            Icon(LucideIcons.radar, size: 48, color: Colors.white),
+            const Icon(LucideIcons.radar, size: 48, color: Colors.white),
             const SizedBox(height: 12),
             Text('Looking for deliveries near you', style: Tw.xl(color: Colors.white)),
             const SizedBox(height: 4),
@@ -199,9 +199,9 @@ class _PartnerDashboard extends StatelessWidget {
         ),
       ],
       const SizedBox(height: 16),
-      Row(children: [
+      const Row(children: [
         Expanded(child: _TipCard(icon: LucideIcons.navigation, title: 'Location', text: 'Shared only while you are online or on a trip.')),
-        const SizedBox(width: 8),
+        SizedBox(width: 8),
         Expanded(child: _TipCard(icon: LucideIcons.volume2, title: 'Sound on', text: 'Keep your volume up so you hear new requests.')),
       ]),
     ]);

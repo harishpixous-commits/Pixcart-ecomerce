@@ -27,8 +27,8 @@ class RegisterScreen extends ConsumerWidget {
     return options.when(
       data: (opts) => _RegisterBody(options: opts),
       loading: () => const Center(child: SpinningLoader()),
-      error: (_, _) => Center(child: Padding(
-        padding: const EdgeInsets.all(24),
+      error: (_, _) => const Center(child: Padding(
+        padding: EdgeInsets.all(24),
         child: EmptyState(title: 'Could not load', body: 'Check your connection and try again.'),
       )),
     );
@@ -318,7 +318,7 @@ class _RegisterBodyState extends ConsumerState<_RegisterBody> {
           const SizedBox(height: 16),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final type in vehicles.entries)
-              _VehicleChip(label: '$type.value', type: '${type.key}', selected: _vehicleType == type.key, onTap: () => setState(() => _vehicleType = '${type.key}')),
+              _VehicleChip(label: '$type.value', type: type.key, selected: _vehicleType == type.key, onTap: () => setState(() => _vehicleType = type.key)),
           ]),
           if (_vehicleType != 'cycle') ...[
             const SizedBox(height: 16),
@@ -494,17 +494,17 @@ class _UnderReview extends StatelessWidget {
                 height: 64,
                 decoration: BoxDecoration(color: t.accentLight, borderRadius: BorderRadius.circular(32)),
                 alignment: Alignment.center,
-                child: Icon(LucideIcons.hourglass, size: 32, color: const Color(0xFF8A5A00)),
+                child: const Icon(LucideIcons.hourglass, size: 32, color: Color(0xFF8A5A00)),
               ),
               const SizedBox(height: 16),
               Text('Thanks, $name! You are under review', textAlign: TextAlign.center, style: Tw.x2l(color: t.ink)),
               const SizedBox(height: 4),
               Text('We are checking your documents. We will send a message as soon as you are approved.', textAlign: TextAlign.center, style: Tw.body(color: t.inkSoft)),
               const SizedBox(height: 24),
-              _TimelineStep(label: 'Registered', done: true),
-              _TimelineStep(label: 'Documents sent', done: true),
-              _TimelineStep(label: 'Verification by our team', done: false, active: true),
-              _TimelineStep(label: 'Start delivering', done: false, last: true),
+              const _TimelineStep(label: 'Registered', done: true),
+              const _TimelineStep(label: 'Documents sent', done: true),
+              const _TimelineStep(label: 'Verification by our team', done: false, active: true),
+              const _TimelineStep(label: 'Start delivering', done: false, last: true),
             ]),
           ),
           const SizedBox(height: 16),

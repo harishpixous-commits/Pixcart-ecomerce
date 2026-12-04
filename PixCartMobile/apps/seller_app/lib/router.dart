@@ -4,16 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pixcart_core/pixcart_core.dart';
 import 'package:pixcart_ui/pixcart_ui.dart';
 
+import 'screens/help.dart';
 import 'screens/home.dart';
 import 'screens/login.dart';
-import 'screens/orders.dart';
-import 'screens/order.dart';
-import 'screens/products.dart';
-import 'screens/product.dart';
-import 'screens/payouts.dart';
-import 'screens/profile.dart';
 import 'screens/notifications.dart';
-import 'screens/help.dart';
+import 'screens/order.dart';
+import 'screens/orders.dart';
+import 'screens/payouts.dart';
+import 'screens/product.dart';
+import 'screens/products.dart';
+import 'screens/profile.dart';
 import 'shell/frame.dart';
 
 const signedInOnly = ['/orders', '/products', '/payouts', '/profile'];
@@ -75,7 +75,7 @@ class NotFoundScreen extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: EmptyState(
-          title: "Page not found",
+          title: 'Page not found',
           body: 'There is nothing at $path.',
           action: PcButton.text('Go home', onPressed: () => context.go('/')),
         ),

@@ -65,9 +65,9 @@ class _GuestHome extends StatelessWidget {
         ]),
       ),
       const SizedBox(height: 8),
-      _FeatureCard(icon: LucideIcons.shoppingBag, title: 'Manage orders', text: 'Accept, process and track your orders.'),
-      _FeatureCard(icon: LucideIcons.package, title: 'Your listings', text: 'Add products, update stock and prices.'),
-      _FeatureCard(icon: LucideIcons.indianRupee, title: 'Track payouts', text: 'See your earnings and payout history.'),
+      const _FeatureCard(icon: LucideIcons.shoppingBag, title: 'Manage orders', text: 'Accept, process and track your orders.'),
+      const _FeatureCard(icon: LucideIcons.package, title: 'Your listings', text: 'Add products, update stock and prices.'),
+      const _FeatureCard(icon: LucideIcons.indianRupee, title: 'Track payouts', text: 'See your earnings and payout history.'),
     ]);
   }
 }
@@ -134,10 +134,10 @@ class _Dashboard extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(color: t.accentLight, borderRadius: BorderRadius.circular(t.radiusLg)),
             child: Row(children: [
-              Icon(LucideIcons.triangleAlert, size: 18, color: const Color(0xFF8A5A00)),
+              const Icon(LucideIcons.triangleAlert, size: 18, color: Color(0xFF8A5A00)),
               const SizedBox(width: 10),
               Expanded(child: Text('$pending orders need your attention', style: Tw.sm(weight: Tw.semibold, color: const Color(0xFF8A5A00)))),
-              Icon(LucideIcons.arrowRight, size: 16, color: const Color(0xFF8A5A00)),
+              const Icon(LucideIcons.arrowRight, size: 16, color: Color(0xFF8A5A00)),
             ]),
           ),
         ),

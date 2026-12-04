@@ -26,8 +26,8 @@ class HistoryScreen extends ConsumerWidget {
           data: (d) {
             final items = d.maps('items');
             if (items.isEmpty) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 40),
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
                 child: EmptyState(title: 'No trips yet', body: 'Your completed deliveries will show here.'),
               );
             }

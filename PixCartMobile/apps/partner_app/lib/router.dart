@@ -73,7 +73,7 @@ class NotFoundScreen extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: EmptyState(
-          title: "Page not found",
+          title: 'Page not found',
           body: 'There is nothing at $path.',
           action: PcButton.text('Go home', onPressed: () => context.go('/')),
         ),
