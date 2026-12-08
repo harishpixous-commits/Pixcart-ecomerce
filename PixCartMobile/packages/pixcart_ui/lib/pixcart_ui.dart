@@ -9,5 +9,7 @@ export 'src/field.dart';
 export 'src/pay_logos.dart';
 export 'src/sheet.dart';
 export 'src/skeletons.dart';
+export 'src/splash.dart';
 export 'src/theme.dart';
 export 'src/toast.dart';
+export 'src/update_checker.dart';
