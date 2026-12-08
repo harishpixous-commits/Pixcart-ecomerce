@@ -28,7 +28,7 @@ class SiteNotifier extends AsyncNotifier<Site> {
   @override
   Future<Site> build() async {
     try {
-      return Site(await ref.read(apiProvider).getMap('/api/site'));
+      return Site(await ref.read(apiProvider).getMap('/api/site').timeout(const Duration(seconds: 6)));
     } catch (_) {
       return Site.fallback();
     }
@@ -66,7 +66,7 @@ class RegionalNotifier extends AsyncNotifier<Regional> {
     final api = ref.read(apiProvider);
     Json data = const {'currencies': [{'code': 'INR', 'rate': 1, 'digits': 2}]};
     try {
-      data = await api.getMap('/api/regional');
+      data = await api.getMap('/api/regional').timeout(const Duration(seconds: 6));
     } catch (_) {}
     final prefs = await ref.read(prefsProvider.future);
     final codes = [for (final c in data.maps('currencies')) c.str('code')];
