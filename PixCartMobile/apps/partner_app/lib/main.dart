@@ -21,11 +21,13 @@ class PartnerApp extends ConsumerWidget {
     final tokens = ref.watch(tokensProvider);
     final site = ref.watch(siteValueProvider);
     ref.watch(regionalProvider);
-    return MaterialApp.router(
-      title: site.brandName.isEmpty ? 'PixCart Partner' : '${site.brandName} Partner',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(tokens),
-      routerConfig: ref.watch(routerProvider),
+    return UpdateChecker(
+      child: MaterialApp.router(
+        title: site.brandName.isEmpty ? 'PixCart Partner' : '${site.brandName} Partner',
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(tokens),
+        routerConfig: ref.watch(routerProvider),
+      ),
     );
   }
 }

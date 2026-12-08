@@ -21,11 +21,13 @@ class SellerApp extends ConsumerWidget {
     final tokens = ref.watch(tokensProvider);
     final site = ref.watch(siteValueProvider);
     ref.watch(regionalProvider);
-    return MaterialApp.router(
-      title: site.brandName.isEmpty ? 'PixCart Seller' : '${site.brandName} Seller',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(tokens),
-      routerConfig: ref.watch(routerProvider),
+    return UpdateChecker(
+      child: MaterialApp.router(
+        title: site.brandName.isEmpty ? 'PixCart Seller' : '${site.brandName} Seller',
+        debugShowCheckedModeBanner: false,
+        theme: buildTheme(tokens),
+        routerConfig: ref.watch(routerProvider),
+      ),
     );
   }
 }

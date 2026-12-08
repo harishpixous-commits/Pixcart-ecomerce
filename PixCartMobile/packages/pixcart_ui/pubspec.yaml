@@ -16,6 +16,7 @@ dependencies:
   lucide_icons_flutter: ^4.0.3
   material_ui: ^1.11.1
   pixcart_core: ^1.0.0
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:
@@ -23,7 +24,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
 
 flutter:
-  # The website's fonts (tools/build_fonts.py makes them from @fontsource): Baloo 2 for headings, Mukta for text.
+  # The website's fonts: Baloo 2 for headings, Mukta for text.
   fonts:
     - family: Mukta
       fonts:

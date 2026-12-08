@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 /// Build-time configuration (`--dart-define=NAME=value`).
 ///
 /// - `API_BASE`: the API origin, e.g. `https://shop.example.in` (no trailing slash, no `/api`). Empty on the web
-///   build means "same origin" (the site serves the app and proxies `/api` like the Next.js website does). Empty on a
+///   build means "same origin". Empty on a
 ///   phone means the Android emulator's view of this computer (`http://10.0.2.2:8100`).
 /// - `APP_NAME`: the name shown before /api/site answers (the brand name from the API replaces it).
 class AppConfig {
@@ -11,6 +11,8 @@ class AppConfig {
 
   static const String _apiBase = String.fromEnvironment('API_BASE');
   static const String appName = String.fromEnvironment('APP_NAME', defaultValue: 'PixCart');
+  static const String appVersion = String.fromEnvironment('APP_VERSION');
+  static const String appId = String.fromEnvironment('APP_ID', defaultValue: 'customer');
 
   /// Overridden in tests.
   static String? debugApiBase;

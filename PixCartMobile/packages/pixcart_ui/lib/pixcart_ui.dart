@@ -12,3 +12,4 @@ export 'src/skeletons.dart';
 export 'src/splash.dart';
 export 'src/theme.dart';
 export 'src/toast.dart';
+export 'src/update_checker.dart';
