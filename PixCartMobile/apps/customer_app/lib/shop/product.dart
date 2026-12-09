@@ -1,4 +1,4 @@
-// Product tiles, grids and rails (components/product.tsx, components/product-parts.tsx, themes/classic/product-tile.tsx).
+// Product tiles, grids and rails.
 
 import 'dart:async';
 
@@ -108,13 +108,11 @@ Future<void> quickAdd(BuildContext context, WidgetRef ref, ProductCard p) async 
   }
 }
 
-void openProduct(BuildContext context, ProductCard p) {
-  if (p.sponsored && (p.href ?? '').isNotEmpty) {
-    // ads go through the click counter, which redirects to the product page
-    unawaited(openLink(context, p.href!));
-    return;
+void openProduct(BuildContext context, ProductCard p, {WidgetRef? ref}) {
+  if (p.sponsored && (p.href ?? '').isNotEmpty && ref != null) {
+    unawaited(ref.read(apiProvider).get(p.href!).catchError((_) => ''));
   }
-  unawaited(context.push('/p/${p.slug}'));
+  context.push('/p/${p.slug}');
 }
 
 class TilePrice extends StatelessWidget {
@@ -246,7 +244,7 @@ class _ProductTileState extends ConsumerState<ProductTile> {
       child: Stack(children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => openProduct(context, p),
+          onTap: () => openProduct(context, p, ref: ref),
           child: Padding(
             padding: const EdgeInsets.all(12),
             // mt-auto on the price: in a stretched row the price sits at the bottom

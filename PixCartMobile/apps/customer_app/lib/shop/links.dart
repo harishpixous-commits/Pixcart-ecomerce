@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 /// The website's origin for pages the app does not have yet (`--dart-define=SITE_URL=https://...`).
 const siteUrl = String.fromEnvironment('SITE_URL');
+const _siteHost = String.fromEnvironment('SITE_HOST');
 
 /// The paths the app has screens for (go_router routes mirror the website's URLs).
 final _appPaths = <RegExp>[
@@ -22,21 +23,34 @@ bool isAppPath(String href) {
   return _appPaths.any((r) => r.hasMatch(path));
 }
 
+bool _isOwnHost(Uri uri) {
+  if (_siteHost.isNotEmpty && uri.host == _siteHost) return true;
+  final base = siteUrl.isNotEmpty ? siteUrl : AppConfig.apiBase;
+  final baseUri = Uri.tryParse(base);
+  return baseUri != null && uri.host == baseUri.host;
+}
+
 /// Follows a website link: an app screen, a website page or an outside link.
 Future<void> openLink(BuildContext context, String href, {bool replace = false}) async {
   if (href.isEmpty) return;
-  if (href.startsWith('https://') || href.startsWith('http://')) {
-    await launchUrl(Uri.parse(href), mode: LaunchMode.externalApplication);
-    return;
-  }
-  if (isAppPath(href)) {
-    if (replace) {
-      context.go(href);
+  var path = href;
+  if (path.startsWith('https://') || path.startsWith('http://')) {
+    final uri = Uri.parse(path);
+    if (_isOwnHost(uri)) {
+      path = uri.path + (uri.query.isNotEmpty ? '?${uri.query}' : '');
     } else {
-      await context.push(href);
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      return;
+    }
+  }
+  if (isAppPath(path)) {
+    if (replace) {
+      context.go(path);
+    } else {
+      await context.push(path);
     }
     return;
   }
   final base = siteUrl.isNotEmpty ? siteUrl : AppConfig.apiBase;
-  await launchUrl(Uri.parse('$base$href'), mode: LaunchMode.inAppBrowserView);
+  await launchUrl(Uri.parse('$base$path'), mode: LaunchMode.inAppBrowserView);
 }
