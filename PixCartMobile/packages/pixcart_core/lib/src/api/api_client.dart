@@ -10,7 +10,7 @@ import 'token_store.dart';
 
 typedef Query = Map<String, Object?>;
 
-/// The API client (port of `frontend/src/lib/api.ts`).
+/// The API client.
 ///
 /// - The access token (JWT) lives in memory only and goes out as `Authorization: Bearer`.
 /// - The refresh token is the API's `pc_refresh` cookie. Phones keep it in secure storage and send it back as that
@@ -152,8 +152,9 @@ class ApiClient {
     if (body != null) req.body = jsonEncode(body);
     http.Response res;
     try {
-      res = await http.Response.fromStream(await _http.send(req));
-    } catch (_) {
+      res = await http.Response.fromStream(await _http.send(req)).timeout(const Duration(seconds: 15));
+    } catch (e) {
+      if (e is ApiError) rethrow;
       throw ApiError.network();
     }
     if (path.startsWith('/api/auth/')) await _captureCookie(res);
@@ -197,7 +198,7 @@ class ApiClient {
     req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
     http.Response res;
     try {
-      res = await http.Response.fromStream(await _http.send(req));
+      res = await http.Response.fromStream(await _http.send(req)).timeout(const Duration(seconds: 60));
     } catch (_) {
       throw ApiError(0, 'network', 'The upload stopped. Check your connection and try again.');
     }
