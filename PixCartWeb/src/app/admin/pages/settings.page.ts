@@ -16,7 +16,9 @@ type S = Record<string, unknown> & {
   auto_cancel_unconfirmed_hours: number; payout_min_paise: number; low_stock_threshold: number;
   payout_weekday: number; payout_every_weeks: number; defect_return_days: number; admin_layout_default: string;
   maintenance_mode: boolean; maintenance_message: string;
-  shop_app_banner: boolean; shop_android_apk_url: string; shop_play_store_url: string; shop_app_store_url: string; shop_app_version: string; payment_window_minutes: number;
+  shop_app_banner: boolean; shop_android_apk_url: string; shop_play_store_url: string; shop_app_store_url: string; shop_app_version: string;
+  seller_android_apk_url: string; seller_play_store_url: string; seller_app_store_url: string; seller_app_version: string;
+  payment_window_minutes: number;
   customer_cancel_until: "placed" | "confirmed" | "packed"; payment_return_mode: "return" | "window";
 };
 
@@ -246,7 +248,7 @@ export class AdminSettingsPage {
   protected readonly cod = signal(true);
   protected readonly maintenance = signal(false);
   protected readonly pageFlags = signal<Record<string, boolean>>({});
-  protected readonly apps = signal<AppSettings>({ shop_app_banner: true, shop_android_apk_url: "", shop_play_store_url: "", shop_app_store_url: "", shop_app_version: "" });
+  protected readonly apps = signal<AppSettings>({ shop_app_banner: true, shop_android_apk_url: "", shop_play_store_url: "", shop_app_store_url: "", shop_app_version: "", seller_android_apk_url: "", seller_play_store_url: "", seller_app_store_url: "", seller_app_version: "" });
   protected readonly flags = signal<Record<string, boolean>>({});
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -256,7 +258,9 @@ export class AdminSettingsPage {
       this.cod.set(x.cod_enabled);
       this.maintenance.set(Boolean(x.maintenance_mode));
       this.apps.set({ shop_app_banner: x.shop_app_banner !== false, shop_android_apk_url: x.shop_android_apk_url ?? "", shop_play_store_url: x.shop_play_store_url ?? "",
-        shop_app_store_url: x.shop_app_store_url ?? "", shop_app_version: x.shop_app_version ?? "" });
+        shop_app_store_url: x.shop_app_store_url ?? "", shop_app_version: x.shop_app_version ?? "",
+        seller_android_apk_url: x.seller_android_apk_url ?? "", seller_play_store_url: x.seller_play_store_url ?? "",
+        seller_app_store_url: x.seller_app_store_url ?? "", seller_app_version: x.seller_app_version ?? "" });
       this.pageFlags.set(Object.fromEntries(PAGE_SWITCHES.map(([k]) => [k, x[k] !== false])));
       this.flags.set(Object.fromEntries(FLAGS.map(([k]) => [k, Boolean(x[k])])));
       this.f.set({

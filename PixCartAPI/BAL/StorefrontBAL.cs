@@ -66,6 +66,11 @@ public class StorefrontBAL(
             ["banner"] = cfg.Bool("shop_app_banner"), ["android_apk_url"] = cfg.Str("shop_android_apk_url"), ["play_store_url"] = cfg.Str("shop_play_store_url"),
             ["app_store_url"] = cfg.Str("shop_app_store_url"), ["version"] = cfg.Str("shop_app_version"),
         };
+        outp["seller_app"] = new JsonObject
+        {
+            ["android_apk_url"] = cfg.Str("seller_android_apk_url"), ["play_store_url"] = cfg.Str("seller_play_store_url"),
+            ["app_store_url"] = cfg.Str("seller_app_store_url"), ["version"] = cfg.Str("seller_app_version"),
+        };
         return outp;
     }
 

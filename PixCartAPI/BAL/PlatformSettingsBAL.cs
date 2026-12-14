@@ -136,18 +136,23 @@ public partial class PlatformSettingsBAL(SettingsDAL settings, CatalogSupportDAL
         ["shop_play_store_url"] = "",
         ["shop_app_store_url"] = "",
         ["shop_app_version"] = "",
+        ["seller_android_apk_url"] = "",
+        ["seller_play_store_url"] = "",
+        ["seller_app_store_url"] = "",
+        ["seller_app_version"] = "",
     };
 
     /// <summary>key → longest; "" or an http(s) link.</summary>
     public static readonly IReadOnlyDictionary<string, int> Urls = new Dictionary<string, int>
     {
         ["shop_android_apk_url"] = 500, ["shop_play_store_url"] = 500, ["shop_app_store_url"] = 500,
+        ["seller_android_apk_url"] = 500, ["seller_play_store_url"] = 500, ["seller_app_store_url"] = 500,
     };
 
     /// <summary>key → longest; any short text, may be empty.</summary>
-    public static readonly IReadOnlyDictionary<string, int> ShortTexts = new Dictionary<string, int> { ["shop_app_version"] = 20 };
+    public static readonly IReadOnlyDictionary<string, int> ShortTexts = new Dictionary<string, int> { ["shop_app_version"] = 20, ["seller_app_version"] = 20 };
 
-    public static readonly string[] AppKeys = ["shop_app_banner", "shop_android_apk_url", "shop_play_store_url", "shop_app_store_url", "shop_app_version"];
+    public static readonly string[] AppKeys = ["shop_app_banner", "shop_android_apk_url", "shop_play_store_url", "shop_app_store_url", "shop_app_version", "seller_android_apk_url", "seller_play_store_url", "seller_app_store_url", "seller_app_version"];
 
     /// <summary>The error pages' settings the storefront needs (sent with /api/site as error_pages).</summary>
     public static readonly string[] ErrorPageKeys = ["not_found_title", "not_found_message", "not_found_search", "not_found_suggestions", "error_title", "error_message"];

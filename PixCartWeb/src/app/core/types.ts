@@ -735,6 +735,8 @@ export interface Site {
   error_pages?: Partial<ErrorPageSettings>;
   /** the shop's mobile app (Admin → Marketplace settings → Mobile apps): the "Get the app" bar and store links */
   app?: { banner: boolean; android_apk_url: string; play_store_url: string; app_store_url: string; version: string };
+  /** the seller mobile app (Admin → Marketplace settings → Mobile apps) */
+  seller_app?: { android_apk_url: string; play_store_url: string; app_store_url: string; version: string };
   /** how phones and the app come back from a UPI app (Admin → Marketplace settings → Orders and payouts) */
   payment_return?: "return" | "window";
   pdp: PdpSettings;

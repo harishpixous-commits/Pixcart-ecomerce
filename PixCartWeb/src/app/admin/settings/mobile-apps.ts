@@ -11,7 +11,10 @@ import { api, ApiError } from "../../core/api";
 import { PcLink } from "../../shared/ui/link";
 import { Button, ErrorNote, TextField, Toast } from "../../shared/ui/ui";
 
-export type AppSettings = { shop_app_banner: boolean; shop_android_apk_url: string; shop_play_store_url: string; shop_app_store_url: string; shop_app_version: string };
+export type AppSettings = {
+  shop_app_banner: boolean; shop_android_apk_url: string; shop_play_store_url: string; shop_app_store_url: string; shop_app_version: string;
+  seller_android_apk_url: string; seller_play_store_url: string; seller_app_store_url: string; seller_app_version: string;
+};
 
 @Component({
   selector: "pc-mobile-apps",
@@ -47,6 +50,16 @@ export type AppSettings = { shop_app_banner: boolean; shop_android_apk_url: stri
       <pc-text-field label="Version shown" [value]="value().shop_app_version" (valueChange)="set('shop_app_version', $event)" placeholder="1.0.0" />
       <pc-text-field label="Google Play link" [value]="value().shop_play_store_url" (valueChange)="set('shop_play_store_url', $event)" placeholder="https://play.google.com/store/apps/details?id=…" />
       <pc-text-field label="App Store link (iPhone)" [value]="value().shop_app_store_url" (valueChange)="set('shop_app_store_url', $event)" placeholder="https://apps.apple.com/…" hint="Only when the app is listed on the App Store" />
+
+      <div class="sm:col-span-2"><hr class="border-line" /></div>
+      <div class="sm:col-span-2">
+        <h3 class="font-semibold">Seller app</h3>
+        <p class="text-sm text-ink-soft">The seller management app. Sellers can download it from <a pcLink="/sell/download" class="font-semibold text-peacock" target="_blank">/sell/download</a>.</p>
+      </div>
+      <pc-text-field label="Seller Android app link" [value]="value().seller_android_apk_url" (valueChange)="set('seller_android_apk_url', $event)" placeholder="https://…/pixcart-seller.apk" />
+      <pc-text-field label="Seller version shown" [value]="value().seller_app_version" (valueChange)="set('seller_app_version', $event)" placeholder="1.0.0" />
+      <pc-text-field label="Seller Google Play link" [value]="value().seller_play_store_url" (valueChange)="set('seller_play_store_url', $event)" placeholder="https://play.google.com/store/apps/details?id=…" />
+      <pc-text-field label="Seller App Store link" [value]="value().seller_app_store_url" (valueChange)="set('seller_app_store_url', $event)" placeholder="https://apps.apple.com/…" />
     </section>
   `,
 })

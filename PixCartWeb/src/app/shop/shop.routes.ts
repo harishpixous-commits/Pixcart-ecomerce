@@ -33,6 +33,7 @@ import { ShopPSlugPage } from "./pages/p-slug.page";
 import { ShopPagesSlugPage } from "./pages/pages-slug.page";
 import { ShopSearchPage } from "./pages/search.page";
 import { ShopSellPage } from "./pages/sell.page";
+import { ShopSellDownloadPage } from "./pages/sell-download.page";
 import { ShopStoreSlugPage } from "./pages/store-slug.page";
 import { ShopSupportIdPage } from "./pages/support-id.page";
 import { ShopSupportNewPage } from "./pages/support-new.page";
@@ -68,6 +69,7 @@ export const SHOP_ROUTES: Routes = [
   { path: "pages/:slug", component: ShopPagesSlugPage },
   { path: "search", component: ShopSearchPage, title: "Search" },
   { path: "sell", component: ShopSellPage },
+  { path: "sell/download", component: ShopSellDownloadPage, title: "Get the seller app" },
   { path: "signup", component: SignupPage, title: "Create account" },
   { path: "store/:slug", component: ShopStoreSlugPage },
   { path: "support", component: ShopSupportPage },

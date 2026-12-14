@@ -6,7 +6,7 @@
  */
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
-import { Bell, Bike, Gauge, Lock, ShoppingBag, Smartphone } from "lucide-angular";
+import { Bell, Bike, Gauge, Lock, ShoppingBag, Smartphone, Store } from "lucide-angular";
 import QRCode from "qrcode";
 import { SiteService } from "../../core/site";
 import { GetTheApp, detectDevice, type AppLinks } from "../../shared/chrome/install-app";
@@ -67,6 +67,17 @@ const FEATURES = [
 
       <section class="shop-panel flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-5">
         <div class="flex items-center gap-3">
+          <svg [pcIcon]="Store" class="h-6 w-6 text-peacock" />
+          <div>
+            <h2 class="font-semibold text-ink">Sell on {{ site().brand_name }}?</h2>
+            <p class="text-sm text-ink-soft">The seller app lets you manage orders, inventory and earnings from your phone.</p>
+          </div>
+        </div>
+        <a pcLink="/sell/download" class="rounded-lg border border-line px-4 py-2 font-semibold text-peacock hover:bg-mist">Get the seller app</a>
+      </section>
+
+      <section class="shop-panel flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-5">
+        <div class="flex items-center gap-3">
           <svg [pcIcon]="Bike" class="h-6 w-6 text-peacock" />
           <div>
             <h2 class="font-semibold text-ink">Deliver with {{ site().brand_name }}?</h2>
@@ -83,6 +94,7 @@ export class ShopAppPage {
   protected readonly FEATURES = FEATURES;
   protected readonly ShoppingBag = ShoppingBag;
   protected readonly Bike = Bike;
+  protected readonly Store = Store;
   protected readonly device = detectDevice().device;
   protected readonly qr = signal("");
   protected readonly links = computed<AppLinks | null>(() => {

@@ -3,6 +3,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject } from "@angular/core";
 import { setPageTitle } from "../../core/brand";
 import { SiteService } from "../../core/site";
+import { PcLink } from "../../shared/ui/link";
 import { ButtonLink } from "../../shared/ui/ui";
 
 const STEPS = [
@@ -21,7 +22,7 @@ const FACTS: [string, string][] = [
 
 @Component({
   selector: "pc-shop-sell-page",
-  imports: [ButtonLink],
+  imports: [ButtonLink, PcLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: "contents" },
   template: `
@@ -55,6 +56,13 @@ const FACTS: [string, string][] = [
             </li>
           }
         </ol>
+      </section>
+      <section class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-5">
+        <div>
+          <p class="font-semibold text-ink">Manage your store on the go</p>
+          <p class="text-sm text-ink-soft">Get the {{ brand() }} Seller app for Android and iPhone.</p>
+        </div>
+        <a pcLink="/sell/download" class="rounded-lg border border-line px-4 py-2 font-semibold text-peacock hover:bg-mist">Get the seller app</a>
       </section>
       <p class="px-1 text-sm text-ink-faint">{{ brand() }} collects GST TCS and income-tax TDS on your sales as the law requires; both show on your earnings statement and can be claimed in your returns.</p>
     </div>
